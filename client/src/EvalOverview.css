@@ -1,0 +1,297 @@
+.eval-overview-wrapper { padding: 0; }
+
+/* ─── Selector ─── */
+.eval-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #f8f9fa;
+  border-bottom: 1px solid #dee2e6;
+}
+
+.eval-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.eval-row label {
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+  min-width: 32px;
+}
+
+.eval-round-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+}
+
+.eval-round-btns button {
+  padding: 3px 9px;
+  font-size: 12px;
+  border: 1px solid #adb5bd;
+  background: white;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.eval-round-btns button.active {
+  background: #c05820;
+  color: white;
+  border-color: #a04010;
+  font-weight: 700;
+}
+
+.eval-selector select {
+  padding: 4px 8px;
+  border: 1px solid #adb5bd;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.print-btn {
+  padding: 5px 12px;
+  background: #343a40;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ─── Sheet Wrapper ─── */
+.eval-sheet {
+  padding: 20px 30px;
+  font-family: 'Malgun Gothic', '맑은 고딕', Arial, sans-serif;
+  font-size: 12px;
+  color: #000;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.eval-page { margin-bottom: 30px; }
+
+.eval-main-title {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 10px;
+  text-decoration: underline;
+}
+
+.eval-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 10px 0 6px;
+  text-decoration: underline;
+}
+
+.section-gap { margin-top: 22px; }
+
+/* ─── Tables ─── */
+.eval-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 2px;
+}
+
+.eval-table th,
+.eval-table td {
+  border: 1px solid #555;
+  padding: 4px 7px;
+  vertical-align: middle;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.eval-table th {
+  background: #d9d9d9;
+  font-weight: 700;
+  text-align: center;
+}
+
+.eval-th-label { width: 100px; text-align: center; }
+.eval-th-content { text-align: center; }
+.eval-th-sub { background: #d9d9d9; font-weight: 700; }
+
+.eval-label {
+  background: #d9d9d9;
+  font-weight: 700;
+  text-align: center;
+  white-space: pre-wrap;
+  width: 100px;
+}
+
+.eval-content { background: white; }
+
+.eval-pre { white-space: pre-wrap; line-height: 1.6; }
+.eval-pre-line { white-space: pre-wrap; line-height: 1.6; }
+
+/* Overview */
+.overview-table .eval-label { width: 100px; }
+
+/* Performance table */
+.perf-table .col-element { width: 180px; }
+
+/* Area table */
+.area-table th, .area-table td { text-align: center; font-size: 11px; }
+.area-table .col-element { text-align: center; width: 160px; }
+.center-th { background: #e8c8a0 !important; }
+
+.center { text-align: center; }
+.right-align { text-align: right; }
+
+.totals-row td { background: #e8e8e8; }
+.total-score-row td { background: #f0f0f0; }
+
+/* QDev */
+.qdev-table td { vertical-align: middle; }
+.qdev-label { width: 90px; }
+
+/* Area check */
+.eval-area-check-table { width: auto; border: none; }
+.eval-area-check-table td { border: 1px solid #555; padding: 4px 16px; background: white; }
+
+/* Section 5 */
+.student-score-col { background: #fff7e0 !important; }
+.student-score { background: #fffbf0; font-weight: 700; }
+
+/* Section 6 */
+.attach-note-cell { height: 200px; vertical-align: middle; text-align: center; }
+.attach-note { font-size: 16px; color: #666; font-style: italic; }
+
+.inner-table { border: none; margin: 0; }
+.inner-table td { border: none; border-bottom: 1px solid #ccc; }
+
+/* Grade sheet */
+.grade-sheet-table th, .grade-sheet-table td { font-size: 11px; }
+
+/* Comprehensive */
+.comprehensive-sheet { max-width: 100%; }
+
+.comp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.comp-title {
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  flex: 1;
+}
+
+.comp-org { font-size: 12px; white-space: nowrap; }
+
+.comp-meta {
+  display: flex;
+  gap: 20px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.comp-grade-table th,
+.comp-grade-table td { font-size: 11px; padding: 3px 5px; text-align: center; }
+
+.comp-grade-table .col-dropout { background: #f0f0f0; color: #999; }
+
+.dropout-badge {
+  display: inline-block;
+  background: #e00;
+  color: white;
+  font-size: 9px;
+  padding: 0 3px;
+  border-radius: 3px;
+  margin-left: 3px;
+}
+
+.grade-status-row td { background: #e8e8e8; }
+.grade-sum-row td { background: #f5f5f5; }
+.grade-avg-row td { background: #f8f0ff; font-weight: 700; }
+.grade-rank-row td { background: #fff8e0; font-weight: 700; }
+
+.pass { color: #1a7a1a; font-weight: 700; }
+.fail { color: #b00020; font-weight: 700; }
+
+/* ─── Edit mode ─── */
+.eo-edit-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.eo-add-btn {
+  padding: 3px 10px;
+  font-size: 12px;
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.eo-del-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.eo-del-col { width: 36px; }
+
+.eo-edit-input {
+  width: 100%;
+  border: 1px solid #93c5fd;
+  border-radius: 3px;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  font-family: inherit;
+  background: #eff6ff;
+  box-sizing: border-box;
+}
+
+.eo-edit-ta {
+  width: 100%;
+  border: 1px solid #93c5fd;
+  border-radius: 3px;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  font-family: inherit;
+  background: #eff6ff;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.eo-edit-num {
+  width: 54px;
+  border: 1px solid #93c5fd;
+  border-radius: 3px;
+  padding: 2px 3px;
+  font-size: 11.5px;
+  text-align: center;
+  background: #eff6ff;
+}
+
+/* ─── Print ─── */
+@media print {
+  .no-print { display: none !important; }
+
+  .eval-sheet { padding: 8px 12px; max-width: 100%; }
+  .eval-page { margin-bottom: 0; }
+  .page-break { page-break-before: always; }
+
+  .eval-table th, .eval-table td { font-size: 9.5px; padding: 2px 4px; }
+
+  .comprehensive-sheet { max-width: 100%; }
+}

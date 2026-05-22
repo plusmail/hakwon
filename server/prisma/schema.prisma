@@ -1,0 +1,286 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model courses {
+  id           Int           @id @default(autoincrement())
+  name         String
+  org_name     String?       @default("")
+  period_start String?       @default("")
+  period_end   String?       @default("")
+  description  String?       @default("")
+  created_at   String?       @default("datetime('now','localtime')")
+  equipment    equipment[]
+  facilities   facilities[]
+  instructors  instructors[]
+  subjects     subjects[]
+  textbooks    textbooks[]
+  trainees     trainees[]
+}
+
+model equipment {
+  id               Int      @id @default(autoincrement())
+  course_id        Int?
+  num              Int?     @default(1)
+  shared           String?  @default("공용")
+  name             String?  @default("")
+  quantity         Int?     @default(1)
+  location         String?  @default("")
+  manufacture_date String?  @default("")
+  sort_order       Int?     @default(0)
+  courses          courses? @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model exam_scores {
+  id                 Int      @id @default(autoincrement())
+  trainee_id         Int
+  round_num          Int
+  score              Float?
+  achievement_level  Int?
+  score_skill        Float?
+  score_attitude     Float?
+  score_artifact     Float?
+  instructor_comment String?  @default("")
+  score_knowledge    Float?
+  pass_fail          String?
+  regular_score      Float?
+  retest2_score      Float?
+  retest1_score      Float?
+  trainees           trainees @relation(fields: [trainee_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([trainee_id, round_num], map: "sqlite_autoindex_exam_scores_1")
+}
+
+model facilities {
+  id              Int      @id @default(autoincrement())
+  course_id       Int?
+  num             Int?     @default(1)
+  facility_type   String?  @default("")
+  name            String?  @default("")
+  area            Float?   @default(0)
+  per_person_area Float?   @default(0)
+  is_rented       Int?     @default(0)
+  sort_order      Int?     @default(0)
+  courses         courses? @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form1_overview {
+  id                  Int      @id @default(autoincrement())
+  subject_id          Int      @unique(map: "sqlite_autoindex_form1_overview_1")
+  training_goals      String?  @default("")
+  equipment           String?  @default("")
+  eval_considerations String?  @default("")
+  area_knowledge      Int?     @default(0)
+  area_skill          Int?     @default(1)
+  area_attitude       Int?     @default(0)
+  subjects            subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form2_performance {
+  id           Int      @id @default(autoincrement())
+  subject_id   Int
+  element_name String
+  criteria     String?  @default("")
+  sort_order   Int?     @default(0)
+  subjects     subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form3_areas {
+  id             Int      @id @default(autoincrement())
+  subject_id     Int
+  element_name   String
+  question_link  String?  @default("")
+  score_k        Int?     @default(0)
+  score_s        Int?     @default(0)
+  score_a        Int?     @default(0)
+  score_q        Int?     @default(0)
+  total_score    Int?     @default(0)
+  question_count Int?     @default(0)
+  eval_method    String?  @default("")
+  sort_order     Int?     @default(0)
+  subjects       subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form4_questions {
+  id         Int      @id @default(autoincrement())
+  subject_id Int      @unique(map: "sqlite_autoindex_form4_questions_1")
+  content    String?  @default("별도첨부")
+  subjects   subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form5_criteria {
+  id               Int      @id @default(autoincrement())
+  subject_id       Int      @unique(map: "sqlite_autoindex_form5_criteria_1")
+  rm_rating        Int?     @default(0)
+  rm_checklist     Int?     @default(1)
+  rm_behavior      Int?     @default(0)
+  rm_anecdote      Int?     @default(0)
+  eval_notes       String?  @default("")
+  achievement_desc String?  @default("")
+  max_artifact     Int?     @default(60)
+  max_knowledge    Int?     @default(10)
+  max_skill        Int?     @default(20)
+  max_attitude     Int?     @default(10)
+  subjects         subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form5_qitems {
+  id             Int      @id @default(autoincrement())
+  subject_id     Int
+  question_text  String
+  criteria_range String?  @default("")
+  max_score      Int?     @default(0)
+  sort_order     Int?     @default(0)
+  subjects       subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model form6_model {
+  id          Int      @id @default(autoincrement())
+  subject_id  Int      @unique(map: "sqlite_autoindex_form6_model_1")
+  result      String?  @default("별도첨부")
+  submission  String?  @default("")
+  storage_url String?  @default("")
+  subjects    subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model instructors {
+  id             Int      @id @default(autoincrement())
+  name           String
+  department     String?  @default("")
+  position       String?  @default("")
+  specialization String?  @default("")
+  status         String?  @default("ACTIVE")
+  note           String?  @default("")
+  created_at     String?  @default("datetime('now','localtime')")
+  course_id      Int?
+  courses        courses? @relation(fields: [course_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model poor_performers {
+  id             Int      @id @default(autoincrement())
+  trainee_id     Int
+  subject_id     Int
+  action_taken   String?  @default("")
+  remedial_date  String?  @default("")
+  remedial_notes String?  @default("")
+  created_at     String?  @default("datetime('now','localtime')")
+  subjects       subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  trainees       trainees @relation(fields: [trainee_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([trainee_id, subject_id], map: "sqlite_autoindex_poor_performers_1")
+}
+
+model retest_schedules {
+  id         Int      @id @default(autoincrement())
+  subject_id Int
+  round_type String?  @default("1차재시")
+  exam_date  String?  @default("")
+  exam_time  String?  @default("")
+  color      String?  @default("#ffcccc")
+  notes      String?  @default("")
+  subjects   subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model settings {
+  key   String @id
+  value String?
+}
+
+model subject_elements {
+  id         Int      @id @default(autoincrement())
+  subject_id Int
+  name       String
+  sort_order Int?     @default(0)
+  subjects   subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model subjects {
+  id                     Int                 @id @default(autoincrement())
+  round_num              Int
+  name                   String
+  is_ncs                 Int?                @default(0)
+  ncs_unit_name          String?             @default("")
+  ncs_unit_code          String?             @default("")
+  eval_method            String?             @default("포트폴리오")
+  question_count         Int?                @default(0)
+  eval_hours             Float?              @default(2)
+  max_score              Int?                @default(100)
+  exam_date              String?             @default("")
+  examiner               String?             @default("")
+  row_color              String?             @default("#ffffff")
+  sort_order             Int?                @default(0)
+  created_at             String?             @default("datetime('now','localtime')")
+  course_id              Int?
+  teaching_method_detail String?             @default("")
+  eval_method_detail     String?             @default("")
+  ncs_level              Int?                @default(0)
+  training_hours         Int?                @default(0)
+  teaching_method        String?             @default("")
+  subject_type           String?             @default("ncs_major")
+  form1_overview         form1_overview?
+  form2_performance      form2_performance[]
+  form3_areas            form3_areas[]
+  form4_questions        form4_questions?
+  form5_criteria         form5_criteria?
+  form5_qitems           form5_qitems[]
+  form6_model            form6_model?
+  poor_performers        poor_performers[]
+  retest_schedules       retest_schedules[]
+  subject_elements       subject_elements[]
+  courses                courses?            @relation(fields: [course_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model textbooks {
+  id           Int      @id @default(autoincrement())
+  course_id    Int?
+  num          Int?     @default(1)
+  book_type    String?  @default("시중교재")
+  title        String?  @default("")
+  author       String?  @default("")
+  publisher    String?  @default("")
+  publish_date String?  @default("")
+  price        Int?     @default(0)
+  sort_order   Int?     @default(0)
+  courses      courses? @relation(fields: [course_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model trainees {
+  id                     Int               @id @default(autoincrement())
+  name                   String
+  birthYear              Int
+  preEvaluationScore     Int?              @default(0)
+  completedTrainingCount Int?              @default(0)
+  educationLevel         String?           @default("highschool")
+  experienceYears        Int?              @default(0)
+  aptitudeGood           Int?              @default(0)
+  employmentPlanLevel    String?           @default("mid")
+  majorKnowledgeLevel    String?           @default("mid")
+  motivationLevel        String?           @default("mid")
+  personalityLevel       String?           @default("mid")
+  adaptabilityLevel      String?           @default("mid")
+  willingnessLevel       String?           @default("mid")
+  bonusPoints            Int?              @default(0)
+  notes                  String?           @default("")
+  disqCourseDropout      Int?              @default(0)
+  disqDuplicateTraining  Int?              @default(0)
+  disqLaborOffice        Int?              @default(0)
+  disqMaladaptation      Int?              @default(0)
+  disqCurrentStudent     Int?              @default(0)
+  disqBusinessOwner      Int?              @default(0)
+  disqOther              Int?              @default(0)
+  disqOtherReason        String?           @default("")
+  reviewerName           String?           @default("")
+  trainingStatus         String?           @default("훈련중")
+  email                  String?           @default("")
+  schoolName             String?           @default("")
+  major                  String?           @default("")
+  phone                  String?           @default("")
+  course_id              Int?
+  exam_scores            exam_scores[]
+  poor_performers        poor_performers[]
+  courses                courses?          @relation(fields: [course_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}

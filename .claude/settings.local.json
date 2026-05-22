@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -i \"fileMstky\\\\|filedetlSeq\\\\|ncsDegr\\\\|fn_file_makePdfDownBtn\\\\|getPdfDownInfo\\\\|pdfInfo\" /tmp/ncs_result.html | grep -v \"gfn_str_parseNull\\\\|function\\\\|var \\\\|//\\\\|append\\\\|push\\\\|if \\\\|var\\(\" | head -30)",
+      "Read(//tmp/**)"
+    ]
+  }
+}
