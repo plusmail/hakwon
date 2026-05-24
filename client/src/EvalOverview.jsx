@@ -28,7 +28,10 @@ const PAGE_OPTIONS = [
 const EDITABLE_PAGES = ["p1_4", "p5", "p6"];
 
 function buildData(subject, f1, f2, f3, f4, f5c, f5i, f6) {
-  const elements = (subject.elements || []).map(e => e.name || e);
+  const f2Elements = (f2 || []).map(item => item.element_name).filter(Boolean);
+  const elements = f2Elements.length > 0
+    ? f2Elements
+    : (subject.elements || []).map(e => e.name || e);
   return {
     round_num: subject.round_num,
     subject_name: subject.name,
@@ -42,11 +45,13 @@ function buildData(subject, f1, f2, f3, f4, f5c, f5i, f6) {
       skill:     Boolean(f1?.area_skill),
       attitude:  Boolean(f1?.area_attitude),
     },
-    performance_items: (f2 || []).map(item => ({
+    performance_items: (f2?.length > 0 ? f2 : elements.map(e => ({ element_name: e, criteria: "" }))).map(item => ({
       element:  item.element_name,
       criteria: (item.criteria || "").split("\n"),
     })),
-    evaluation_areas: (f3 || []).map(area => ({
+    evaluation_areas: (f3?.length > 0 ? f3 : elements.map(e => ({
+      element_name: e, question_link: "", score_k: 0, score_s: 0, score_a: 0, score_q: 0, total_score: 0, question_count: 0, eval_method: "",
+    }))).map(area => ({
       element:        area.element_name,
       link:           area.question_link || "",
       knowledge:      area.score_k || 0,
@@ -330,7 +335,7 @@ function HeaderBlock({ data, showExamInfo, examinee }) {
   const half = Math.ceil(elems.length / 2);
   const left = elems.slice(0, half);
   const right = elems.slice(half);
-  const rows = Math.max(left.length, right.length);
+  const rows = Math.max(left.length, right.length, 1);
 
   return (
     <table className="eval-table qdev-table">
@@ -341,10 +346,15 @@ function HeaderBlock({ data, showExamInfo, examinee }) {
         </tr>
         <tr>
           <td className="eval-label qdev-label" rowSpan={rows}>훈련요소</td>
-          <td colSpan="2" className="eval-content">{left.join("\n")}</td>
-          <td colSpan="3" className="eval-content">{right.join("\n")}</td>
+          <td colSpan="2" className="eval-content">{left[0] || ""}</td>
+          <td colSpan="3" className="eval-content">{right[0] || ""}</td>
         </tr>
-        {Array.from({ length: rows - 1 }).map((_, i) => <tr key={i}></tr>)}
+        {Array.from({ length: rows - 1 }).map((_, i) => (
+          <tr key={i}>
+            <td colSpan="2" className="eval-content">{left[i + 1] || ""}</td>
+            <td colSpan="3" className="eval-content">{right[i + 1] || ""}</td>
+          </tr>
+        ))}
         <tr>
           <td className="eval-label qdev-label">평가방법</td>
           <td colSpan="5" className="eval-content">{data.question_dev.method}</td>
@@ -628,7 +638,7 @@ function TrainingElementsRows({ elements }) {
   const half = Math.ceil(elements.length / 2);
   const left = elements.slice(0, half);
   const right = elements.slice(half);
-  const rows = Math.max(left.length, right.length);
+  const rows = Math.max(left.length, right.length, 1);
   return (
     <>
       <tr>

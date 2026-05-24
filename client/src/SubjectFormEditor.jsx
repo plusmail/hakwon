@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
+import ChatPanel from "./ChatPanel.jsx";
+import PdfReviewModal from "./PdfReviewModal.jsx";
 
 const api = axios.create({ baseURL: "http://localhost:4000/api" });
 
@@ -21,6 +23,10 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
   const [ncsLoading, setNcsLoading] = useState(false);
   const [ncsMsg, setNcsMsg] = useState("");
   const [pdfUploading, setPdfUploading] = useState(false);
+  const [rawTextPreview, setRawTextPreview] = useState(null);
+  const [pdfReview, setPdfReview] = useState(null);
+  const [showChat, setShowChat] = useState(false);
+  const [pdfViewerFile, setPdfViewerFile] = useState(null); // PdfReviewModal용
 
   const [f1, setF1] = useState({ training_goals: "", equipment: "", eval_considerations: "", area_knowledge: 0, area_skill: 1, area_attitude: 0 });
   const [f2, setF2] = useState([]);
@@ -34,6 +40,7 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
   const [rtEditId, setRtEditId] = useState(null);
   const [poorPerfs, setPoorPerfs] = useState([]);
   const [trainees, setTrainees] = useState([]);
+  const [registeredEquipment, setRegisteredEquipment] = useState([]);
 
   function ok(tab, text) { setMsg({ tab, text, ok: true }); }
   function err(tab, text) { setMsg({ tab, text, ok: false }); }
@@ -51,7 +58,8 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
       api.get(`/subjects/${subjectId}/retests`),
       api.get(`/subjects/${subjectId}/poor-performers`),
       api.get(courseId ? `/trainees?course_id=${courseId}` : "/trainees"),
-    ]).then(([r1, r2, r3, r4, r5, r6, rr, pp, tr]) => {
+      courseId ? api.get(`/equipment?course_id=${courseId}`) : Promise.resolve({ data: [] }),
+    ]).then(([r1, r2, r3, r4, r5, r6, rr, pp, tr, eq]) => {
       setF1(r1.data);
       setF2(r2.data);
       setF3(r3.data);
@@ -62,6 +70,7 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
       setRetests(rr.data);
       setPoorPerfs(pp.data);
       setTrainees(tr.data);
+      setRegisteredEquipment(eq.data || []);
     }).catch(() => {}).finally(() => setLoading(false));
   }, [subjectId]);
 
@@ -126,11 +135,18 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
     } catch {}
   }
 
-  function applyNcsData(d) {
+  async function applyNcsData(d) {
     if (d.form1 && Object.values(d.form1).some(Boolean)) setF1(p => ({ ...p, ...d.form1 }));
     if (d.form2?.length) setF2(d.form2.map(item => ({ element_name: item.element_name || "", criteria: item.criteria || "" })));
     if (d.form3?.length) setF3(d.form3);
     if (d.form5_criteria?.eval_notes) setF5c(p => ({ ...p, eval_notes: d.form5_criteria.eval_notes }));
+    if (d.elements?.length && subjectId) {
+      try {
+        await api.patch(`/subjects/${subjectId}/elements`, {
+          elements: d.elements.map(name => ({ name })),
+        });
+      } catch {}
+    }
   }
 
   async function runNcsAutofill() {
@@ -156,22 +172,75 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
     }
   }
 
+  /* PDF 파일 선택 → 뷰어 모달 표시 */
+  function handlePdfFileSelect(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    setPdfViewerFile(file);
+  }
+
+  /* 뷰어 모달에서 "자동 파싱"을 선택한 경우 */
+  async function handlePdfAutoParseFromViewer() {
+    if (!pdfViewerFile) return;
+    setPdfViewerFile(null);
+    await runPdfUpload(pdfViewerFile);
+  }
+
+  /* 뷰어 모달에서 수동 선택 내용 적용 */
+  function handlePdfViewerApply({ training_goals, elements, eval_considerations }) {
+    if (training_goals)
+      setF1(p => ({ ...p, training_goals }));
+    if (eval_considerations)
+      setF1(p => ({ ...p, eval_considerations }));
+    if (elements.length) {
+      setF2(elements.map(el => ({ element_name: el.name, criteria: el.criteria })));
+      const perScore = Math.round(100 / elements.length);
+      setF3(elements.map(el => ({
+        element_name: el.name, question_link: "",
+        score_k: Math.round(perScore * 0.1), score_s: Math.round(perScore * 0.6),
+        score_a: Math.round(perScore * 0.1), score_q: Math.round(perScore * 0.2),
+        total_score: perScore, question_count: 1, eval_method: "포트폴리오",
+      })));
+      if (subjectId) {
+        api.patch(`/subjects/${subjectId}/elements`, { elements: elements.map(el => ({ name: el.name })) }).catch(() => {});
+      }
+    }
+    setPdfViewerFile(null);
+    setNcsMsg(`수동 선택 적용 완료: 훈련요소 ${elements.length}개. 각 탭에서 확인 후 저장하세요.`);
+  }
+
   async function handlePdfUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = "";
+    await runPdfUpload(file);
+  }
+
+  async function runPdfUpload(file) {
     if (!window.confirm(`"${file.name}" PDF를 업로드하여 양식을 자동으로 채웁니다. 계속하시겠습니까?`)) return;
     setPdfUploading(true);
     setNcsMsg("PDF 파싱 중...");
+    setRawTextPreview(null);
     try {
       const form = new FormData();
       form.append("pdf", file);
       const res = await api.post("/ncs-pdf-parse", form, { headers: { "Content-Type": "multipart/form-data" } });
       const d = res.data;
-      applyNcsData(d);
-      const elemCount = d.elements?.length || 0;
-      const msg2count = d.form2?.filter(i => i.criteria).length || 0;
-      setNcsMsg(`PDF 완료: 훈련요소 ${elemCount}개, 수행준거 ${msg2count}개 항목이 채워졌습니다. 각 탭에서 확인 후 저장하세요.`);
+      const candidates = d.candidates || d.elements || [];
+      if (candidates.length > 0) {
+        setPdfReview({ candidates, selected: new Set(d.elements || []), pendingData: d });
+        setNcsMsg("PDF 파싱 완료. 아래에서 훈련요소를 확인하고 선택 후 적용하세요.");
+      } else {
+        /* 후보가 없으면 원본 텍스트 디버그 */
+        try {
+          const form2 = new FormData();
+          form2.append("pdf", file);
+          const dbg = await api.post("/ncs-pdf-debug", form2, { headers: { "Content-Type": "multipart/form-data" } });
+          setRawTextPreview(dbg.data.preview);
+        } catch {}
+        setNcsMsg("PDF 파싱 완료: 훈련요소 후보를 찾지 못했습니다. 아래 원본 텍스트를 확인해 주세요.");
+      }
     } catch (e) {
       setNcsMsg(`오류: ${e.response?.data?.message || e.message}`);
     } finally {
@@ -179,17 +248,143 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
     }
   }
 
+  function handleChatToolResult(results) {
+    if (results.fill_form1) {
+      const r = results.fill_form1;
+      setF1(p => ({
+        ...p,
+        ...(r.training_goals    !== undefined && { training_goals:    r.training_goals }),
+        ...(r.equipment         !== undefined && { equipment:         r.equipment }),
+        ...(r.eval_considerations !== undefined && { eval_considerations: r.eval_considerations }),
+      }));
+    }
+    if (results.fill_form2?.items?.length) {
+      const items = results.fill_form2.items.map(i => ({ element_name: i.element_name || "", criteria: i.criteria || "" }));
+      setF2(items);
+      setF3(p => {
+        const perScore = Math.round(100 / Math.max(items.length, 1));
+        return items.map((item, i) => ({
+          ...(p[i] || {}),
+          element_name: item.element_name,
+          score_k: Math.round(perScore * 0.1),
+          score_s: Math.round(perScore * 0.6),
+          score_a: Math.round(perScore * 0.1),
+          score_q: Math.round(perScore * 0.2),
+          total_score: perScore,
+          question_count: p[i]?.question_count || 1,
+          eval_method: p[i]?.eval_method || "포트폴리오",
+          question_link: p[i]?.question_link || "",
+        }));
+      });
+    }
+    if (results.fill_eval_notes) {
+      const r = results.fill_eval_notes;
+      setF5c(p => ({
+        ...p,
+        ...(r.eval_notes       !== undefined && { eval_notes:       r.eval_notes }),
+        ...(r.achievement_desc !== undefined && { achievement_desc: r.achievement_desc }),
+      }));
+    }
+  }
+
+  async function confirmPdfReview() {
+    if (!pdfReview) return;
+    const selected = [...pdfReview.selected];
+    const d = pdfReview.pendingData;
+    const form2Map = new Map((d.form2 || []).map(i => [i.element_name, i]));
+    const perScore = Math.round(100 / Math.max(selected.length, 1));
+    const modified = {
+      ...d,
+      elements: selected,
+      form2: selected.map(name => form2Map.get(name) || { element_name: name, criteria: "" }),
+      form3: selected.map(name => ({
+        element_name: name, question_link: "",
+        score_k: Math.round(perScore * 0.1), score_s: Math.round(perScore * 0.6),
+        score_a: Math.round(perScore * 0.1), score_q: Math.round(perScore * 0.2),
+        total_score: perScore, question_count: 1, eval_method: "포트폴리오",
+      })),
+    };
+    await applyNcsData(modified);
+    setPdfReview(null);
+    setNcsMsg(`적용 완료: 훈련요소 ${selected.length}개 설정됨. 각 탭에서 확인 후 저장하세요.`);
+  }
+
   const tabMsg = msg.tab === activeTab ? msg : null;
 
-  function f2UpdateRow(i, key, val) { setF2(p => { const r = [...p]; r[i] = { ...r[i], [key]: val }; return r; }); }
+  function f2UpdateRow(i, key, val) {
+    setF2(p => { const r = [...p]; r[i] = { ...r[i], [key]: val }; return r; });
+    if (key === "element_name") {
+      setF3(p => {
+        if (i >= p.length) return p;
+        const r = [...p]; r[i] = { ...r[i], element_name: val }; return r;
+      });
+    }
+  }
   function f3UpdateRow(i, key, val) { setF3(p => { const r = [...p]; r[i] = { ...r[i], [key]: val }; return r; }); }
   function f5iUpdateRow(i, key, val) { setF5i(p => { const r = [...p]; r[i] = { ...r[i], [key]: val }; return r; }); }
 
   return (
     <div className="form-editor">
+
+      {/* ─── 훈련요소 선택 모달 ─── */}
+      {pdfReview && (
+        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.45)", zIndex:2000, display:"flex", alignItems:"center", justifyContent:"center" }}>
+          <div style={{ background:"#fff", borderRadius:8, padding:24, width:"min(560px,92vw)", maxHeight:"82vh", display:"flex", flexDirection:"column", gap:12, boxShadow:"0 8px 32px rgba(0,0,0,0.2)" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+              <strong style={{ fontSize:16 }}>훈련요소 선택</strong>
+              <button className="secondary" style={{ padding:"3px 10px" }} onClick={() => setPdfReview(null)}>✕ 닫기</button>
+            </div>
+            <p style={{ fontSize:13, color:"#555", margin:0 }}>
+              PDF에서 감지된 후보 목록입니다. 자동 감지된 항목은 미리 선택되어 있습니다.
+            </p>
+            <div style={{ display:"flex", gap:8 }}>
+              <button type="button" style={{ fontSize:12, padding:"3px 10px" }}
+                onClick={() => setPdfReview(p => ({ ...p, selected: new Set(p.candidates) }))}>전체 선택</button>
+              <button type="button" style={{ fontSize:12, padding:"3px 10px" }}
+                onClick={() => setPdfReview(p => ({ ...p, selected: new Set() }))}>전체 해제</button>
+              <span style={{ fontSize:12, color:"#888", alignSelf:"center" }}>
+                {pdfReview.selected.size} / {pdfReview.candidates.length} 선택
+              </span>
+            </div>
+            <div style={{ overflowY:"auto", flex:1, border:"1px solid #dee2e6", borderRadius:4 }}>
+              {pdfReview.candidates.map((name, i) => {
+                const checked = pdfReview.selected.has(name);
+                const isAuto = (pdfReview.pendingData.elements || []).includes(name);
+                return (
+                  <label key={i} style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 12px",
+                    borderBottom:"1px solid #f1f3f5", cursor:"pointer",
+                    background: checked ? "#f0f4ff" : "transparent" }}>
+                    <input type="checkbox" checked={checked}
+                      onChange={e => setPdfReview(p => {
+                        const s = new Set(p.selected);
+                        e.target.checked ? s.add(name) : s.delete(name);
+                        return { ...p, selected: s };
+                      })} />
+                    <span style={{ fontSize:14, flex:1 }}>{name}</span>
+                    {isAuto && <span style={{ fontSize:11, color:"#4263eb", background:"#e8edff", padding:"1px 6px", borderRadius:10 }}>자동감지</span>}
+                  </label>
+                );
+              })}
+            </div>
+            <div style={{ display:"flex", gap:8, justifyContent:"flex-end" }}>
+              <button className="secondary" onClick={() => setPdfReview(null)}>취소</button>
+              <button disabled={pdfReview.selected.size === 0} onClick={confirmPdfReview}>
+                선택한 {pdfReview.selected.size}개 적용
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="fe-head">
         <button className="secondary" onClick={onBack}>← 목록</button>
         <strong className="fe-title">[{subjectName}] 평가양식 편집</strong>
+        <button
+          style={{ marginLeft: "auto", padding: "4px 12px", background: showChat ? "#364fc7" : "#4263eb", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 13, fontWeight: 600 }}
+          onClick={() => setShowChat(v => !v)}
+          title="AI 도우미로 양식을 채울 수 있습니다"
+        >
+          {showChat ? "AI 닫기" : "✨ AI 도우미"}
+        </button>
         <div className="fe-ncs-bar">
           {(ncsUnitCode || ncsUnitName) && (
             <>
@@ -204,19 +399,25 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
               </button>
             </>
           )}
+          {/* PDF 뷰어 모달로 열기 */}
           <label
             className="fe-ncs-btn fe-pdf-btn"
             style={{ cursor: pdfUploading ? "wait" : "pointer" }}
-            title="ncs.go.kr에서 다운로드한 학습모듈 PDF를 업로드하면 양식이 자동으로 채워집니다"
+            title="PDF를 뷰어에서 열어 원하는 내용을 직접 선택해서 채웁니다"
           >
-            {pdfUploading ? "파싱 중..." : "📄 PDF 업로드 자동입력"}
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              style={{ display: "none" }}
-              disabled={pdfUploading || ncsLoading}
-              onChange={handlePdfUpload}
-            />
+            📄 PDF 뷰어로 선택 입력
+            <input type="file" accept="application/pdf,.pdf" style={{ display: "none" }}
+              disabled={pdfUploading || ncsLoading} onChange={handlePdfFileSelect} />
+          </label>
+          {/* 자동 파싱 (기존) */}
+          <label
+            className="fe-ncs-btn fe-pdf-btn"
+            style={{ cursor: pdfUploading ? "wait" : "pointer", background: "#f1f3f5", color: "#495057" }}
+            title="PDF를 자동으로 파싱하여 양식을 채웁니다"
+          >
+            {pdfUploading ? "파싱 중..." : "⚡ 자동 파싱"}
+            <input type="file" accept="application/pdf,.pdf" style={{ display: "none" }}
+              disabled={pdfUploading || ncsLoading} onChange={handlePdfUpload} />
           </label>
           {!(ncsUnitCode || ncsUnitName) && (
             <span className="fe-ncs-hint">교과목 기본정보에서 NCS 연계 설정 시 NCS 검색 가능</span>
@@ -224,8 +425,19 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
         </div>
       </div>
       {ncsMsg && (
-        <div className={`fe-ncs-msg ${ncsMsg.startsWith("오류") ? "fe-err" : ncsMsg.startsWith("완료") ? "fe-ok" : "fe-ncs-info"}`}>
+        <div className={`fe-ncs-msg ${ncsMsg.startsWith("오류") ? "fe-err" : ncsMsg.startsWith("완료") || ncsMsg.startsWith("PDF 완료") ? "fe-ok" : "fe-ncs-info"}`}>
           {ncsMsg}
+        </div>
+      )}
+      {rawTextPreview && (
+        <div style={{ margin: "8px 0", padding: "10px", background: "#f8f9fa", border: "1px solid #dee2e6", borderRadius: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <strong style={{ fontSize: 13 }}>PDF 원본 텍스트 (첫 3000자) — 훈련요소 패턴 확인용</strong>
+            <button style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => setRawTextPreview(null)}>닫기</button>
+          </div>
+          <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", maxHeight: 300, overflow: "auto", margin: 0, color: "#333" }}>
+            {rawTextPreview}
+          </pre>
         </div>
       )}
 
@@ -244,7 +456,43 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
           {activeTab === "form1" && (
             <div className="fe-section">
               <div className="fe-field"><label>훈련목표</label><textarea rows={4} value={f1.training_goals} onChange={e => setF1(p => ({ ...p, training_goals: e.target.value }))} /></div>
-              <div className="fe-field"><label>훈련장비 및 도구</label><textarea rows={3} value={f1.equipment} onChange={e => setF1(p => ({ ...p, equipment: e.target.value }))} /></div>
+              <div className="fe-field">
+                <label>훈련장비 및 도구</label>
+                {registeredEquipment.length > 0 && (
+                  <div style={{ marginBottom: 6, padding: "6px 8px", background: "#f0f4ff", border: "1px solid #c7d7ff", borderRadius: 4 }}>
+                    <div style={{ fontSize: 12, color: "#3b5bdb", fontWeight: 600, marginBottom: 5 }}>
+                      과정 등록 장비에서 선택 (클릭하면 추가됩니다)
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                      {registeredEquipment.map(eq => {
+                        const alreadyAdded = (f1.equipment || "").split("\n").some(l => l.trim() === eq.name.trim());
+                        return (
+                          <button
+                            key={eq.id}
+                            type="button"
+                            disabled={alreadyAdded}
+                            style={{
+                              fontSize: 12, padding: "3px 10px",
+                              background: alreadyAdded ? "#e9ecef" : "#fff",
+                              border: `1px solid ${alreadyAdded ? "#adb5bd" : "#4263eb"}`,
+                              color: alreadyAdded ? "#868e96" : "#4263eb",
+                              borderRadius: 12, cursor: alreadyAdded ? "default" : "pointer",
+                            }}
+                            onClick={() => {
+                              const cur = (f1.equipment || "").trimEnd();
+                              setF1(p => ({ ...p, equipment: cur ? cur + "\n" + eq.name : eq.name }));
+                            }}
+                          >
+                            {alreadyAdded ? "✓ " : "+ "}{eq.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <textarea rows={3} value={f1.equipment} onChange={e => setF1(p => ({ ...p, equipment: e.target.value }))}
+                  placeholder="장비명을 직접 입력하거나 위 목록에서 선택하세요" />
+              </div>
               <div className="fe-field"><label>평가 시 고려사항</label><textarea rows={3} value={f1.eval_considerations} onChange={e => setF1(p => ({ ...p, eval_considerations: e.target.value }))} /></div>
               <div className="fe-field">
                 <label>평가영역</label>
@@ -266,7 +514,10 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
           {activeTab === "form2" && (
             <div className="fe-section">
               <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
-                <button onClick={() => setF2(p => [...p, { element_name: "", criteria: "" }])}>+ 행 추가</button>
+                <button onClick={() => {
+                  setF2(p => [...p, { element_name: "", criteria: "" }]);
+                  setF3(p => [...p, { element_name: "", question_link: "", score_k: 0, score_s: 0, score_a: 0, score_q: 0, total_score: 0, question_count: 0, eval_method: "" }]);
+                }}>+ 행 추가</button>
               </div>
               <table>
                 <thead>
@@ -277,7 +528,10 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
                     <tr key={i}>
                       <td><input value={row.element_name} onChange={e => f2UpdateRow(i, "element_name", e.target.value)} style={{ width: "100%" }} /></td>
                       <td><textarea value={row.criteria} onChange={e => f2UpdateRow(i, "criteria", e.target.value)} rows={2} style={{ width: "100%" }} /></td>
-                      <td><button className="danger" onClick={() => setF2(p => p.filter((_, idx) => idx !== i))}>✕</button></td>
+                      <td><button className="danger" onClick={() => {
+                        setF2(p => p.filter((_, idx) => idx !== i));
+                        setF3(p => p.filter((_, idx) => idx !== i));
+                      }}>✕</button></td>
                     </tr>
                   ))}
                   {f2.length === 0 && <tr><td colSpan={3}>항목이 없습니다.</td></tr>}
@@ -461,6 +715,24 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
           )}
 
         </div>
+      )}
+
+      {pdfViewerFile && (
+        <PdfReviewModal
+          file={pdfViewerFile}
+          onApply={handlePdfViewerApply}
+          onAutoParse={handlePdfAutoParseFromViewer}
+          onClose={() => setPdfViewerFile(null)}
+        />
+      )}
+
+      {showChat && (
+        <ChatPanel
+          subjectName={subjectName}
+          currentState={{ form1: f1, form2: f2 }}
+          onToolResult={handleChatToolResult}
+          onClose={() => setShowChat(false)}
+        />
       )}
     </div>
   );

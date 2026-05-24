@@ -4,6 +4,7 @@ import {
   parseNcsCode,
   lookupByCode,
   extractPdfText,
+  extractPdfPages,
   parseNcsText,
   NCS_M_ORIGIN,
 } from "../services/ncsService.js";
@@ -30,12 +31,28 @@ export async function searchNcs(req, res) {
 
 export async function parsePdf(req, res) {
   if (!req.file) return res.status(400).json({ message: "PDF 파일을 첨부하세요." });
-  const pdfText = await extractPdfText(req.file.buffer);
+  const pdfText = await extractPdfText(req.file.buffer, { skipFrontPages: true });
   if (!pdfText || pdfText.length < 50) {
     return res.status(422).json({ message: "PDF에서 텍스트를 추출할 수 없습니다. 스캔본이면 OCR이 필요합니다." });
   }
   const parsed = parseNcsText(pdfText);
   res.json({ ok: true, ...parsed });
+}
+
+export async function debugPdf(req, res) {
+  if (!req.file) return res.status(400).json({ message: "PDF 파일을 첨부하세요." });
+  const pdfText = await extractPdfText(req.file.buffer, { skipFrontPages: true });
+  res.json({
+    length: pdfText.length,
+    preview: pdfText.slice(0, 3000),
+    lines_sample: pdfText.split(/\r?\n/).filter(Boolean).slice(0, 80),
+  });
+}
+
+export async function getPdfPages(req, res) {
+  if (!req.file) return res.status(400).json({ message: "PDF 파일을 첨부하세요." });
+  const pages = await extractPdfPages(req.file.buffer);
+  res.json({ pages, totalPages: pages.length });
 }
 
 export async function autofill(req, res) {

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import {
-  getSubjects, getSubject, createSubject, updateSubject, deleteSubject,
+  getSubjects, getSubject, createSubject, updateSubject, deleteSubject, patchElements,
   getForm1, putForm1, getForm2, putForm2, getForm3, putForm3,
   getForm4, putForm4, getForm5, putForm5, getForm6, putForm6,
   getRetests, createRetest,
@@ -15,6 +15,7 @@ router.post("/import-from-excel", asyncHandler(importFromExcel));
 router.get("/:id", asyncHandler(getSubject));
 router.post("/", asyncHandler(createSubject));
 router.put("/:id", asyncHandler(updateSubject));
+router.patch("/:id/elements", asyncHandler(patchElements));
 router.delete("/:id", asyncHandler(deleteSubject));
 
 router.get("/:id/form1", asyncHandler(getForm1));

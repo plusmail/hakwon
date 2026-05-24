@@ -178,11 +178,14 @@ function App() {
   }
 
   async function deleteCourse(id, name) {
-    if (!window.confirm(`"${name}" 훈련과정을 삭제하시겠습니까?`)) return;
+    if (!window.confirm(`"${name}" 훈련과정을 삭제하시겠습니까?\n\n관련된 교과목, 훈련생, 교강사 등 모든 데이터가 함께 삭제됩니다.`)) return;
     try {
       await api.delete(`/courses/${id}`);
+      if (selectedCourse?.id === id) setSelectedCourse(null);
       fetchCourses();
-    } catch (_) {}
+    } catch (err) {
+      alert(err?.response?.data?.message || "과정 삭제에 실패했습니다.");
+    }
   }
 
   async function handleHrdnetPdf(e) {

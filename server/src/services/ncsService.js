@@ -164,14 +164,42 @@ export async function lookupByCode(parsed, cookies) {
   return { unit, subd };
 }
 
-/* ── PDF 텍스트 추출 ── */
-export async function extractPdfText(pdfBuf) {
+/* ── PDF 페이지별 텍스트 추출 (뷰어용, 스킵 없음) ── */
+export async function extractPdfPages(pdfBuf) {
+  const parser = new PDFParse({ data: pdfBuf });
+  const result = await Promise.race([
+    parser.getText(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("PDF 파싱 타임아웃")), 30000)),
+  ]);
+  return (result.pages || []).map((p) => ({ num: p.num, text: p.text || "" }));
+}
+
+/* ── PDF 텍스트 추출 ──
+   skipFrontPages: true 일 때만 학습모듈 앞부분(표지~머리말) 스킵.
+   HRD-Net 등 다른 PDF는 반드시 false(기본값)로 호출해야 1페이지 정보가 보임. */
+export async function extractPdfText(pdfBuf, { skipFrontPages = false } = {}) {
   const parser = new PDFParse({ data: pdfBuf });
   const result = await Promise.race([
     parser.getText(),
     new Promise((_, reject) => setTimeout(() => reject(new Error("PDF 파싱 타임아웃 (30초)")), 30000)),
   ]);
-  return result.text || "";
+
+  const pages = result.pages;
+  if (!skipFrontPages || !pages?.length || pages.length <= 10) return result.text || "";
+
+  /* 앞 15페이지에서 '차례' 페이지 탐색 */
+  let startPage = 3;
+  for (let i = 0; i < Math.min(pages.length, 15); i++) {
+    if (/차\s*례/.test(pages[i].text || "")) {
+      startPage = pages[i].num;
+      break;
+    }
+  }
+
+  return pages
+    .filter((p) => p.num >= startPage)
+    .map((p) => p.text)
+    .join("\n\n");
 }
 
 /* ── NCS PDF 텍스트 파싱 ── */
@@ -179,77 +207,279 @@ export function parseNcsText(text) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const full = lines.join("\n");
 
-  const between = (start, end) => {
-    const si = full.indexOf(start);
+  /* 구간 추출: 여러 후보 키워드를 순서대로 시도 */
+  const between = (startCandidates, endCandidates) => {
+    const starts = Array.isArray(startCandidates) ? startCandidates : [startCandidates];
+    const ends   = Array.isArray(endCandidates)   ? endCandidates   : [endCandidates];
+
+    let si = -1;
+    let startLen = 0;
+    for (const s of starts) {
+      const pos = full.indexOf(s);
+      if (pos !== -1 && (si === -1 || pos < si)) { si = pos; startLen = s.length; }
+    }
     if (si === -1) return "";
-    const ei = end ? full.indexOf(end, si + start.length) : full.length;
-    return ei === -1 ? full.slice(si + start.length) : full.slice(si + start.length, ei);
+    const afterSi = si + startLen;
+
+    let ei = -1;
+    for (const e of ends) {
+      const pos = full.indexOf(e, afterSi);
+      if (pos !== -1 && (ei === -1 || pos < ei)) ei = pos;
+    }
+    return ei === -1 ? full.slice(afterSi) : full.slice(afterSi, ei);
   };
+
   const listItems = (section) =>
     section.split("\n")
-      .map((l) => l.replace(/^[•·▪▸\-–—]\s*/, "").replace(/^\d+\.\s*/, "").trim())
+      .map((l) => l.replace(/^[•·▪▸○●\-–—]\s*/, "").replace(/^\d+\.\s*/, "").trim())
       .filter((l) => l.length > 3);
 
-  const unitNameLine = lines.find((l) => l.match(/능력단위\s*명칭|능력단위명/));
-  const unitName = unitNameLine ? unitNameLine.replace(/능력단위\s*명칭?\s*[:：]?\s*/, "").trim() : "";
-  const unitDefSection = between("능력단위 정의", "능력단위 요소");
-  const unitDef = unitDefSection.trim().replace(/\s+/g, " ").slice(0, 800);
+  /* ── 능력단위명 ── */
+  const unitNameLine = lines.find((l) => /능력단위\s*명칭|능력단위명/.test(l));
+  const unitName = unitNameLine
+    ? unitNameLine.replace(/능력단위\s*명칭?\s*[:：]?\s*/, "").trim()
+    : "";
 
-  const elementSection = between("능력단위 요소", "적용범위");
-  const elements = [];
-  const elRegex = /\d+[.\-]\d+\s+(.{3,40}하기)/g;
-  let em;
-  while ((em = elRegex.exec(elementSection || full)) !== null) {
-    const name = em[1].trim();
-    if (!elements.includes(name)) elements.push(name);
+  /* ── 내용체계 표 파싱 (학습모듈 PDF) ── */
+  const extractContentStructure = () => {
+    const section = between(
+      ["내용 체계", "내용체계"],
+      ["선수 학습", "선수학습", "학습 목표", "학습목표", "학습모듈 목표", "◆ 학습", "□ 학습", "학습하기"]
+    );
+    if (!section || section.length < 30) return [];
+
+    const skipSet = new Set([
+      "학습명", "학습 내용", "학습내용", "세부 내용", "세부내용",
+      "기기", "장비", "공구", "기기(장비·공구)", "기기(장비 및 공구)",
+      "시간", "시간(H)", "방법", "교수방법", "교수 방법",
+    ]);
+    const isTopicLine = (l) =>
+      /^(?:학습\s+)?\d+-\d+\.\s+\S.+하기/.test(l) ||
+      (/^\d+\.\s+\S.+하기$/.test(l) && l.length <= 60);
+
+    const csItems = [];
+    let curName = null;
+    let curContent = [];
+
+    for (const line of section.split("\n").map((l) => l.trim()).filter(Boolean)) {
+      if (skipSet.has(line)) continue;
+      if (isTopicLine(line)) {
+        if (curName) csItems.push({ element_name: curName, criteria: curContent.join("\n") });
+        curName = line.replace(/^학습\s+/, "").trim();
+        curContent = [];
+      } else if (curName) {
+        if (/^\d{1,3}$/.test(line)) continue;
+        curContent.push(line.replace(/^[•·▪▸○●\-–—]\s*/, ""));
+      }
+    }
+    if (curName) csItems.push({ element_name: curName, criteria: curContent.join("\n") });
+    return csItems;
+  };
+
+  const contentStructureItems = extractContentStructure();
+  const isLearningModule = contentStructureItems.length > 0;
+
+  /* ── 훈련목표 ──
+     학습모듈 PDF: 학습모듈 목표 우선
+     능력단위 기술서 PDF: 능력단위 정의 우선 */
+  let unitDef;
+  if (isLearningModule) {
+    unitDef = between(
+      ["학습모듈 목표", "학습 목표", "학습목표"],
+      ["선수학습", "선수 학습", "내용 체계", "내용체계", "학습하기"]
+    ).trim().replace(/\s+/g, " ").slice(0, 800);
+    if (unitDef.length < 30) {
+      unitDef = between(
+        ["능력단위 정의", "능력단위정의"],
+        ["능력단위 요소", "능력단위요소", "수행준거", "적용범위"]
+      ).trim().replace(/\s+/g, " ").slice(0, 800);
+    }
+  } else {
+    unitDef = between(
+      ["능력단위 정의", "능력단위정의"],
+      ["능력단위 요소", "능력단위요소", "수행준거", "적용범위"]
+    ).trim().replace(/\s+/g, " ").slice(0, 800);
+    if (unitDef.length < 30) {
+      unitDef = between(
+        ["학습모듈 목표", "학습 목표", "학습목표"],
+        ["선수학습", "학습하기", "학습 내용", "수행 내용", "능력단위 요소"]
+      ).trim().replace(/\s+/g, " ").slice(0, 800);
+    }
   }
 
-  const form2Items = elements.map((elName) => {
-    const elIdx = full.indexOf(elName);
-    if (elIdx === -1) return { element_name: elName, criteria: "" };
-    const block = full.slice(elIdx, elIdx + 2000);
-    const criInBlock = (() => {
+  /* ── 훈련요소 및 수행 내용 및 기준 ── */
+  let elements;
+  let form2Items;
+
+  if (isLearningModule) {
+    /* 학습모듈 PDF: 내용체계의 학습명(주제목)을 훈련요소로, 학습 내용을 수행 내용 및 기준으로 */
+    elements = contentStructureItems.map((i) => i.element_name);
+    form2Items = contentStructureItems;
+  } else {
+    /* 능력단위 기술서 PDF: 기존 방식 */
+    const elementSection = between(
+      ["능력단위 요소", "능력단위요소"],
+      ["적용범위", "작업상황", "평가지침"]
+    );
+    const searchIn = elementSection || full;
+    elements = [];
+
+    /* 1차: 번호+이름 패턴 */
+    const elRegexNumbered = /\d+[.\-]\d+(?:[.\-]\d+)*\.?\s{0,3}([^\n\r]{3,50}하기)/g;
+    let em;
+    while ((em = elRegexNumbered.exec(searchIn)) !== null) {
+      const name = em[1].replace(/^\s+/, "").replace(/\s+$/, "");
+      if (name.length >= 3 && !elements.includes(name)) elements.push(name);
+    }
+
+    /* 2차 폴백: 줄 전체가 "~하기"로 끝나는 짧은 줄 */
+    if (elements.length === 0) {
+      lines.forEach((line) => {
+        const cleaned = line.replace(/^[\d.\-]+\.?\s+/, "").trim();
+        if (cleaned.endsWith("하기") && cleaned.length >= 4 && cleaned.length <= 50) {
+          if (!elements.includes(cleaned)) elements.push(cleaned);
+        }
+      });
+    }
+
+    form2Items = elements.map((elName) => {
+      const elIdx = full.indexOf(elName);
+      if (elIdx === -1) return { element_name: elName, criteria: "" };
+      const block = full.slice(elIdx, elIdx + 2500);
+
       const si = block.indexOf("수행준거");
-      const ei = block.indexOf("지식", si);
-      if (si === -1) return "";
-      return ei === -1 ? block.slice(si + 4, si + 1000) : block.slice(si + 4, ei);
-    })();
-    const criLines = criInBlock.split("\n")
-      .map((l) => l.replace(/^\d+\.\d+\.\d+\s*/, "").trim())
-      .filter((l) => l.length > 5 && !l.match(/^[가-힣]{1,4}$/));
-    return { element_name: elName, criteria: criLines.join("\n") };
+      if (si === -1) {
+        const criRe = /\d+(?:\.\d+){2,4}\.?\s+([^\n\r]{5,200}(?:있다|한다|한다\.))/g;
+        const criLines = [];
+        let cm;
+        while ((cm = criRe.exec(block)) !== null) criLines.push(cm[1].trim());
+        return { element_name: elName, criteria: criLines.join("\n") };
+      }
+
+      const endKeywords = ["지식", "기술", "기능", "태도", "장비", "수행준거"];
+      let ei = -1;
+      for (const kw of endKeywords) {
+        const pos = block.indexOf(kw, si + 5);
+        if (pos !== -1 && (ei === -1 || pos < ei)) ei = pos;
+      }
+      const criRaw = ei === -1 ? block.slice(si + 4, si + 1500) : block.slice(si + 4, ei);
+
+      const criLines = criRaw.split("\n")
+        .map((l) => l.replace(/^\d+(?:\.\d+)*\.?\s*/, "").trim())
+        .filter((l) => l.length > 5 && !/^[가-힣]{1,4}$/.test(l) && !/^[수지기태장평]/.test(l));
+
+      return { element_name: elName, criteria: criLines.join("\n") };
+    });
+  }
+
+  /* ── 지식·기술·태도 ── */
+  const kSection = between(["지식"], ["기술", "기능"]);
+  const sSection = between(["기술", "기능"], ["태도"]);
+  const aSection = between(["태도"], ["자료", "장비", "적용"]);
+
+  /* ── 장비 및 도구 ──
+     반드시 "독립 행" 헤더 뒤의 짧은 항목만 추출한다.
+     안내/설명 문장("있습니다", "활용", "제시하였") 제외. */
+  const extractEquipment = () => {
+    /* 독립 헤더 패턴 (줄 전체가 해당 텍스트인 경우) */
+    const headerPatterns = [
+      /^장비\s*및\s*도구$/m,
+      /^기기\s*[（(]\s*장비\s*[·・]\s*공구\s*[）)]\s*$/m,
+      /^기기\s*[（(]\s*장비\s*및\s*공구\s*[）)]\s*$/m,
+      /^준비물$/m,
+    ];
+
+    for (const re of headerPatterns) {
+      const m = re.exec(full);
+      if (!m) continue;
+      const afterHeader = full.slice(m.index + m[0].length);
+      const items = [];
+      for (const line of afterHeader.split("\n").slice(0, 40)) {
+        const t = line.replace(/^[•·▪▸○●\-–—]\s*/, "").trim();
+        if (!t) continue;
+        /* 다음 섹션 헤더에서 중단 (짧은 한글 단어 또는 번호 패턴) */
+        if (items.length > 0 && /^([가-힣]{2,10}|평가|지식|기술|태도|적용|직업)/.test(t) && t.length < 15) break;
+        /* 설명 문장 건너뜀 */
+        if (t.endsWith("있습니다.") || t.endsWith("있습니다")) continue;
+        if (t.length > 60) continue;
+        if (/활용할|제시하였|수행 내용|학습모듈/.test(t)) continue;
+        items.push(t);
+      }
+      if (items.length > 0) return items.join("\n");
+    }
+
+    /* 폴백: 학습 내용 안의 기기 섹션들에서 짧은 항목 수집 */
+    const gearRe = /기기\s*[（(]\s*장비\s*[·・]\s*공구\s*[）)]/g;
+    const collected = [];
+    let gm;
+    while ((gm = gearRe.exec(full)) !== null) {
+      const block = full.slice(gm.index + gm[0].length, gm.index + gm[0].length + 500);
+      for (const line of block.split("\n").slice(0, 20)) {
+        const t = line.replace(/^[•·▪▸○●\-–—]\s*/, "").trim();
+        if (!t || t.length < 2 || t.length > 40) continue;
+        if (t.endsWith("있습니다.") || t.endsWith("있습니다")) continue;
+        if (/활용할|제시하였|수행 내용/.test(t)) continue;
+        collected.push(t);
+      }
+    }
+    return [...new Set(collected)].join("\n");
+  };
+  const equipment = extractEquipment();
+
+  /* ── 평가 시 고려사항 ──
+     1순위: 능력단위 기술서의 평가지침
+     2순위: 학습모듈의 평가 섹션 */
+  const evalSection = between(
+    ["평가지침"],
+    ["직업기초능력", "직업기초", "선수학습", "장비"]
+  );
+  let evalNotes = evalSection.trim().replace(/\s+/g, " ").slice(0, 1000);
+
+  if (evalNotes.length < 20) {
+    evalNotes = between(
+      ["평가 시 고려사항", "평가시고려사항", "평가 유의사항", "평가유의사항"],
+      ["평가 준비", "평가 실시", "다음 학습", "학습 정리"]
+    ).trim().replace(/\s+/g, " ").slice(0, 1000);
+  }
+
+  /* ── 훈련요소 후보 전체 수집 (리뷰 모달용) ── */
+  const candidateSet = new Set(elements);
+  lines.forEach((line) => {
+    const cleaned = line.replace(/^(?:학습\s+)?[\d.\-]+\.?\s+/, "").trim();
+    if (cleaned.endsWith("하기") && cleaned.length >= 4 && cleaned.length <= 60)
+      candidateSet.add(cleaned);
   });
+  const candidates = [...candidateSet];
 
-  const kSection = between("지식", "기술") || between("지식", "기능");
-  const sSection = between("기술", "태도") || between("기능", "태도");
-  const aSection = between("태도", "자료") || between("태도", "장비");
-  const kItems = listItems(kSection);
-  const sItems = listItems(sSection);
-  const aItems = listItems(aSection);
-
-  const equipSection = between("장비 및 도구", "평가지침") || between("장비 및 도구", "직업기초") || "";
-  const equipment = listItems(equipSection).join("\n");
-
-  const evalSection = between("평가지침", "직업기초능력") || between("평가지침", "개발") || "";
-  const evalNotes = evalSection.trim().replace(/\s+/g, " ").slice(0, 1000);
+  const makeForm3Row = (el, total) => ({
+    element_name: el,
+    question_link: "",
+    score_k:     Math.round(total * 0.1),
+    score_s:     Math.round(total * 0.6),
+    score_a:     Math.round(total * 0.1),
+    score_q:     Math.round(total * 0.2),
+    total_score: total,
+    question_count: 1,
+    eval_method: "포트폴리오",
+  });
 
   return {
     unit_name: unitName,
     elements,
-    form1: { training_goals: unitDef, equipment, area_knowledge: 1, area_skill: 1, area_attitude: 1 },
+    candidates,
+    form1: {
+      training_goals: unitDef,
+      equipment: equipment,
+      eval_considerations: evalNotes,
+      area_knowledge: 1,
+      area_skill: 1,
+      area_attitude: 1,
+    },
     form2: form2Items,
-    form3: elements.map((el) => ({
-      element_name: el, question_link: "",
-      score_k: Math.round(100 / Math.max(elements.length, 1) * 0.1),
-      score_s: Math.round(100 / Math.max(elements.length, 1) * 0.6),
-      score_a: Math.round(100 / Math.max(elements.length, 1) * 0.1),
-      score_q: Math.round(100 / Math.max(elements.length, 1) * 0.2),
-      total_score: Math.round(100 / Math.max(elements.length, 1)),
-      question_count: 1, eval_method: "포트폴리오",
-    })),
+    form3: elements.map((el) => makeForm3Row(el, Math.round(100 / Math.max(elements.length, 1)))),
     form5_criteria: { eval_notes: evalNotes },
-    knowledge_items: kItems,
-    skill_items: sItems,
-    attitude_items: aItems,
+    knowledge_items: listItems(kSection),
+    skill_items:     listItems(sSection),
+    attitude_items:  listItems(aSection),
   };
 }

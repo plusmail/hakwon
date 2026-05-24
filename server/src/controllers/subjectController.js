@@ -114,6 +114,21 @@ export async function updateSubject(req, res) {
   }
 }
 
+export async function patchElements(req, res) {
+  const id = Number(req.params.id);
+  const elements = req.body.elements || [];
+  try {
+    await prisma.$transaction(async (tx) => {
+      await saveElements(tx, id, elements);
+    });
+    const result = await subjectWithElements(id);
+    res.json(result);
+  } catch (err) {
+    if (err.code === "P2025") return res.status(404).json({ message: "교과목을 찾을 수 없습니다." });
+    throw err;
+  }
+}
+
 export async function deleteSubject(req, res) {
   try {
     await prisma.subjects.delete({ where: { id: Number(req.params.id) } });
@@ -159,11 +174,21 @@ export async function putForm1(req, res) {
 
 /* ── Form 2 ── */
 export async function getForm2(req, res) {
+  const sid = Number(req.params.id);
   const rows = await prisma.form2_performance.findMany({
-    where: { subject_id: Number(req.params.id) },
+    where: { subject_id: sid },
     orderBy: { sort_order: "asc" },
   });
-  res.json(rows);
+  if (rows.length > 0) return res.json(rows);
+
+  // form2 비어있으면 subject_elements로 초기화
+  const elements = await prisma.subject_elements.findMany({
+    where: { subject_id: sid },
+    orderBy: { sort_order: "asc" },
+  });
+  res.json(elements.map((e, i) => ({
+    id: null, subject_id: sid, element_name: e.name, criteria: "", sort_order: i,
+  })));
 }
 
 export async function putForm2(req, res) {
@@ -181,17 +206,30 @@ export async function putForm2(req, res) {
         })),
       });
     }
+    await saveElements(tx, sid, items.map(item => item.element_name).filter(n => n?.trim()));
   });
   res.json({ ok: true });
 }
 
 /* ── Form 3 ── */
 export async function getForm3(req, res) {
+  const sid = Number(req.params.id);
   const rows = await prisma.form3_areas.findMany({
-    where: { subject_id: Number(req.params.id) },
+    where: { subject_id: sid },
     orderBy: { sort_order: "asc" },
   });
-  res.json(rows);
+  if (rows.length > 0) return res.json(rows);
+
+  // form3 비어있으면 subject_elements로 초기화
+  const elements = await prisma.subject_elements.findMany({
+    where: { subject_id: sid },
+    orderBy: { sort_order: "asc" },
+  });
+  res.json(elements.map((e, i) => ({
+    id: null, subject_id: sid, element_name: e.name,
+    question_link: "", score_k: 0, score_s: 0, score_a: 0, score_q: 0,
+    total_score: 0, question_count: 0, eval_method: "", sort_order: i,
+  })));
 }
 
 export async function putForm3(req, res) {
