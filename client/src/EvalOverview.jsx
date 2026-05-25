@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import "./EvalOverview.css";
+import { NCS_EVAL_METHODS } from "./SubjectManager.jsx";
+import RichEditor from "./RichEditor.jsx";
 
 const api = axios.create({ baseURL: "http://localhost:4000/api" });
 
@@ -112,6 +114,8 @@ function buildData(subject, f1, f2, f3, f4, f5c, f5i, f6) {
 export default function EvalOverview({ courseId, onEditSubject }) {
   const [subjects, setSubjects] = useState([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
+  const [selectedNcsUnitId, setSelectedNcsUnitId] = useState(null); // null = 교과목 전체
+  const [expandedSubjectId, setExpandedSubjectId] = useState(null);
   const [activePage, setActivePage] = useState("p1_4");
   const [data, setData] = useState(null);
   const [loadingForms, setLoadingForms] = useState(false);
@@ -130,6 +134,8 @@ export default function EvalOverview({ courseId, onEditSubject }) {
     if (!courseId) return;
     setSubjects([]);
     setSelectedSubjectId(null);
+    setSelectedNcsUnitId(null);
+    setExpandedSubjectId(null);
     setData(null);
     setRawForms(null);
     setRawSubject(null);
@@ -137,7 +143,17 @@ export default function EvalOverview({ courseId, onEditSubject }) {
     setDraft(null);
     api.get(`/subjects?course_id=${courseId}`).then(r => {
       setSubjects(r.data);
-      if (r.data[0]) setSelectedSubjectId(r.data[0].id);
+      if (r.data[0]) {
+        const first = r.data[0];
+        setSelectedSubjectId(first.id);
+        const units = first.ncs_units || [];
+        if (units.length > 1) {
+          setExpandedSubjectId(first.id);
+          setSelectedNcsUnitId(units[0].id);
+        } else {
+          setSelectedNcsUnitId(null);
+        }
+      }
     }).catch(() => {});
     api.get(`/trainees?course_id=${courseId}`).then(r => {
       setTrainees(r.data);
@@ -153,23 +169,44 @@ export default function EvalOverview({ courseId, onEditSubject }) {
     setDraft(null);
     setSaveMsg({ text: "", ok: true });
     const sid = selectedSubjectId;
+    const unitParam = selectedNcsUnitId ? `?unit=${selectedNcsUnitId}` : "";
     Promise.all([
       api.get(`/subjects/${sid}`),
-      api.get(`/subjects/${sid}/form1`),
-      api.get(`/subjects/${sid}/form2`),
-      api.get(`/subjects/${sid}/form3`),
-      api.get(`/subjects/${sid}/form4`),
-      api.get(`/subjects/${sid}/form5`),
-      api.get(`/subjects/${sid}/form6`),
+      api.get(`/subjects/${sid}/form1${unitParam}`),
+      api.get(`/subjects/${sid}/form2${unitParam}`),
+      api.get(`/subjects/${sid}/form3${unitParam}`),
+      api.get(`/subjects/${sid}/form4${unitParam}`),
+      api.get(`/subjects/${sid}/form5${unitParam}`),
+      api.get(`/subjects/${sid}/form6${unitParam}`),
     ]).then(([rs, r1, r2, r3, r4, r5, r6]) => {
       const f5 = r5.data;
       const sub = rs.data;
-      setRawSubject(sub);
+      // 특정 능력단위 선택 시 해당 unit 정보로 보완
+      const unit = selectedNcsUnitId
+        ? (sub.ncs_units || []).find(u => u.id === selectedNcsUnitId)
+        : null;
+      // 능력단위 표시: 선택 unit > 단일 unit > 비NCS 표기
+      const displayUnit = unit || ((sub.ncs_units || []).length === 1 ? sub.ncs_units[0] : null);
+      const displayName = displayUnit
+        ? `${sub.name} (${displayUnit.ncs_unit_name})`
+        : !sub.is_ncs
+          ? `${sub.name} (비NCS)`
+          : sub.name;
+      const effectiveSub = {
+        ...sub,
+        name: displayName,
+        ...(displayUnit ? {
+          ncs_unit_name: displayUnit.ncs_unit_name,
+          ncs_unit_code: displayUnit.ncs_unit_code,
+          eval_method: displayUnit.eval_method || sub.eval_method,
+        } : {}),
+      };
+      setRawSubject(effectiveSub);
       setRawForms({ f1: r1.data, f2: r2.data, f3: r3.data, f4: r4.data, f5c: f5.criteria, f5i: f5.items, f6: r6.data });
-      setData(buildData(sub, r1.data, r2.data, r3.data, r4.data, f5.criteria, f5.items, r6.data));
+      setData(buildData(effectiveSub, r1.data, r2.data, r3.data, r4.data, f5.criteria, f5.items, r6.data));
     }).catch(() => { setData(null); })
     .finally(() => setLoadingForms(false));
-  }, [selectedSubjectId]);
+  }, [selectedSubjectId, selectedNcsUnitId]);
 
   function startEditing() {
     if (!rawForms) return;
@@ -196,14 +233,15 @@ export default function EvalOverview({ courseId, onEditSubject }) {
     if (!draft || !selectedSubjectId) return;
     setSaving(true);
     setSaveMsg({ text: "", ok: true });
+    const unitParam = selectedNcsUnitId ? `?unit=${selectedNcsUnitId}` : "";
     try {
       await Promise.all([
-        api.put(`/subjects/${selectedSubjectId}/form1`, draft.f1),
-        api.put(`/subjects/${selectedSubjectId}/form2`, { items: draft.f2 }),
-        api.put(`/subjects/${selectedSubjectId}/form3`, { items: draft.f3 }),
-        api.put(`/subjects/${selectedSubjectId}/form4`, draft.f4),
-        api.put(`/subjects/${selectedSubjectId}/form5`, { criteria: draft.f5c, items: draft.f5i }),
-        api.put(`/subjects/${selectedSubjectId}/form6`, draft.f6),
+        api.put(`/subjects/${selectedSubjectId}/form1${unitParam}`, draft.f1),
+        api.put(`/subjects/${selectedSubjectId}/form2${unitParam}`, { items: draft.f2 }),
+        api.put(`/subjects/${selectedSubjectId}/form3${unitParam}`, { items: draft.f3 }),
+        api.put(`/subjects/${selectedSubjectId}/form4${unitParam}`, draft.f4),
+        api.put(`/subjects/${selectedSubjectId}/form5${unitParam}`, { criteria: draft.f5c, items: draft.f5i }),
+        api.put(`/subjects/${selectedSubjectId}/form6${unitParam}`, draft.f6),
       ]);
       setRawForms({ ...draft });
       setData(buildData(rawSubject, draft.f1, draft.f2, draft.f3, draft.f4, draft.f5c, draft.f5i, draft.f6));
@@ -220,111 +258,183 @@ export default function EvalOverview({ courseId, onEditSubject }) {
   if (!courseId) return <p style={{ padding: 20, color: "#999" }}>훈련과정을 선택하세요.</p>;
 
   const selectedSubject = subjects.find(s => s.id === selectedSubjectId);
+  const selectedUnit = selectedNcsUnitId && selectedSubject
+    ? (selectedSubject.ncs_units || []).find(u => u.id === selectedNcsUnitId)
+    : null;
   const canEdit = EDITABLE_PAGES.includes(activePage) && !!data;
+
+  function selectSubject(sub) {
+    const units = sub.ncs_units || [];
+    if (units.length > 1) {
+      setExpandedSubjectId(prev => prev === sub.id ? null : sub.id);
+      setSelectedSubjectId(sub.id);
+      setSelectedNcsUnitId(units[0].id);
+    } else {
+      setSelectedSubjectId(sub.id);
+      setSelectedNcsUnitId(null);
+      setExpandedSubjectId(null);
+    }
+  }
+
+  function selectUnit(sub, unit) {
+    setSelectedSubjectId(sub.id);
+    setSelectedNcsUnitId(unit.id);
+    setExpandedSubjectId(sub.id);
+  }
 
   return (
     <div className="eval-overview-wrapper">
-      <div className="eval-selector no-print">
-        <div className="eval-row">
-          <label>교과목</label>
-          <div className="eval-round-btns">
-            {subjects.map(sub => (
-              <button
-                key={sub.id}
-                className={selectedSubjectId === sub.id ? "active" : ""}
-                onClick={() => setSelectedSubjectId(sub.id)}
-              >
-                {sub.round_num}차 {sub.name}
-              </button>
-            ))}
-            {subjects.length === 0 && <span style={{ fontSize: 13, color: "#999" }}>등록된 교과목이 없습니다. 교과목 관리에서 추가하세요.</span>}
-          </div>
-          {selectedSubject && onEditSubject && (
-            <button
-              className="print-btn"
-              style={{ background: "#1a7a1a" }}
-              onClick={() => onEditSubject(selectedSubject)}
-            >
-              이 교과목 편집
-            </button>
-          )}
-        </div>
 
-        {selectedSubject && (
-          <div className="eval-row">
-            <label>문서</label>
-            <div className="eval-round-btns">
-              {PAGE_OPTIONS.map(p => (
+      {/* ── 왼쪽 사이드바: 교과목 트리 ── */}
+      <div className="eval-sidebar no-print">
+        <div className="eval-sidebar-section">교과목</div>
+        {subjects.length === 0 && (
+          <p style={{ fontSize: 12, color: "#999", padding: "4px 8px" }}>등록된 교과목이 없습니다.</p>
+        )}
+        {subjects.map(sub => {
+          const units = sub.ncs_units || [];
+          const hasMulti = units.length > 1;
+          const isSubjActive = selectedSubjectId === sub.id;
+          const isExpanded = expandedSubjectId === sub.id;
+          return (
+            <div key={sub.id}>
+              <button
+                className={`eval-sidebar-item ${isSubjActive && !selectedNcsUnitId ? "active" : isSubjActive ? "active-parent" : ""}`}
+                onClick={() => selectSubject(sub)}
+              >
+                {hasMulti && (
+                  <span style={{ fontSize: 10, opacity: 0.6, flexShrink: 0 }}>{isExpanded ? "▼" : "▶"}</span>
+                )}
+                <span style={{ flex: 1, wordBreak: "keep-all" }}>{sub.round_num}차 {sub.name}</span>
+                {hasMulti && <span className="eval-sidebar-badge">{units.length}</span>}
+              </button>
+              {hasMulti && isExpanded && units.map(unit => (
                 <button
-                  key={p.id}
-                  className={activePage === p.id ? "active" : ""}
-                  onClick={() => { setActivePage(p.id); if (isEditing) cancelEditing(); }}
+                  key={unit.id}
+                  className={`eval-sidebar-unit ${selectedNcsUnitId === unit.id ? "active" : ""}`}
+                  onClick={() => selectUnit(sub, unit)}
                 >
-                  {p.label}
+                  <span style={{ color: "inherit", opacity: 0.5, flexShrink: 0 }}>└</span>
+                  <span style={{ flex: 1, wordBreak: "keep-all" }}>{unit.ncs_unit_name}</span>
+                  {unit.eval_method && (
+                    <span className="eval-sidebar-badge" style={{ color: selectedNcsUnitId === unit.id ? "white" : "#7048e8", background: selectedNcsUnitId === unit.id ? "rgba(255,255,255,0.25)" : "#ede9fe" }}>
+                      {unit.eval_method}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
-            {!isEditing ? (
-              <>
-                {canEdit && (
-                  <button className="print-btn" style={{ background: "#2563eb" }} onClick={startEditing}>
-                    편집 모드
+          );
+        })}
+
+        {selectedSubject && onEditSubject && (
+          <>
+            <hr className="eval-sidebar-divider" />
+            <button
+              className="eval-sidebar-btn"
+              style={{ color: "#1a7a1a", borderColor: "#1a7a1a" }}
+              onClick={() => onEditSubject(selectedSubject)}
+            >
+              ✏ 이 교과목 편집
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* ── 오른쪽: 상단 탭바 + 내용 ── */}
+      <div className="eval-main-area">
+        {selectedSubject && (
+          <div className="eval-topbar no-print">
+            {/* 능력단위 정보 */}
+            {selectedUnit && (
+              <div className="eval-topbar-unit-info">
+                <span style={{ fontWeight: 700, color: "#7048e8" }}>능력단위</span>
+                <span style={{ fontWeight: 600 }}>{selectedUnit.ncs_unit_name}</span>
+                <span style={{ color: "#adb5bd" }}>[{selectedUnit.ncs_unit_code}]</span>
+                <span style={{ color: "#1971c2" }}>수준{selectedUnit.ncs_level}</span>
+                <span style={{ color: "#495057" }}>{selectedUnit.training_hours}h</span>
+              </div>
+            )}
+
+            {/* 문서 탭 + 액션 버튼 */}
+            <div className="eval-topbar-row">
+              <div className="eval-tab-btns">
+                {PAGE_OPTIONS.map(p => (
+                  <button
+                    key={p.id}
+                    className={activePage === p.id ? "active" : ""}
+                    onClick={() => { setActivePage(p.id); if (isEditing) cancelEditing(); }}
+                  >
+                    {p.label}
                   </button>
+                ))}
+              </div>
+              <div className="eval-topbar-actions">
+                {!isEditing ? (
+                  <>
+                    {canEdit && (
+                      <button style={{ padding: "4px 10px", fontSize: 12, background: "#2563eb", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }} onClick={startEditing}>
+                        편집
+                      </button>
+                    )}
+                    <button style={{ padding: "4px 10px", fontSize: 12, background: "#343a40", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }} onClick={() => window.print()}>
+                      출력
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button style={{ padding: "4px 10px", fontSize: 12, background: "#16a34a", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }} onClick={saveEditing} disabled={saving}>
+                      {saving ? "저장 중..." : "저장"}
+                    </button>
+                    <button style={{ padding: "4px 10px", fontSize: 12, background: "#6b7280", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }} onClick={cancelEditing} disabled={saving}>
+                      취소
+                    </button>
+                  </>
                 )}
-                <button className="print-btn" onClick={() => window.print()}>PDF 출력</button>
-              </>
-            ) : (
-              <>
-                <button className="print-btn" style={{ background: "#16a34a" }} onClick={saveEditing} disabled={saving}>
-                  {saving ? "저장 중..." : "저장"}
-                </button>
-                <button className="print-btn" style={{ background: "#6b7280" }} onClick={cancelEditing} disabled={saving}>
-                  취소
-                </button>
-              </>
+              </div>
+            </div>
+
+            {/* 저장 메시지 */}
+            {saveMsg.text && (
+              <div className="eval-save-msg" style={{ color: saveMsg.ok ? "#16a34a" : "#b00020" }}>
+                {saveMsg.text}
+              </div>
+            )}
+
+            {/* 훈련생 선택 (채점표 탭) */}
+            {activePage === "p9" && (
+              <div className="eval-topbar-row">
+                <label style={{ fontSize: 12, fontWeight: 700 }}>훈련생</label>
+                <select style={{ padding: "3px 8px", border: "1px solid #adb5bd", borderRadius: 4, fontSize: 12 }} value={selectedTrainee ?? ""} onChange={e => setSelectedTrainee(Number(e.target.value))}>
+                  {trainees.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </div>
             )}
           </div>
         )}
 
-        {saveMsg.text && (
-          <div style={{ padding: "4px 0", fontSize: 13, color: saveMsg.ok ? "#16a34a" : "#b00020", fontWeight: 600 }}>
-            {saveMsg.text}
-          </div>
-        )}
-
-        {activePage === "p9" && (
-          <div className="eval-row">
-            <label>훈련생</label>
-            <select value={selectedTrainee ?? ""} onChange={e => setSelectedTrainee(Number(e.target.value))}>
-              {trainees.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </div>
-        )}
+        {/* 내용 영역 */}
+        <div className="eval-content-area">
+          {loadingForms ? (
+            <p style={{ padding: 20 }}>양식 데이터 불러오는 중...</p>
+          ) : !data ? (
+            <p style={{ padding: 20, color: "#999" }}>
+              {subjects.length === 0 ? "교과목을 먼저 등록하고 평가양식을 입력하세요." : "교과목을 선택하세요."}
+            </p>
+          ) : (
+            <>
+              {activePage === "p1_4" && <Pages1to4 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
+              {activePage === "p5"   && <Page5 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
+              {activePage === "p6"   && <Page6 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
+              {activePage === "p7"   && <Page7 data={data} />}
+              {activePage === "p8"   && <Page8 data={data} trainees={trainees} scores={scores} />}
+              {activePage === "p9"   && <Page9 data={data} trainees={trainees} scores={scores} selectedTraineeId={selectedTrainee} />}
+              {activePage === "p10"  && <Page10 subjects={subjects} trainees={trainees} scores={scores} />}
+            </>
+          )}
+        </div>
       </div>
 
-      {loadingForms ? (
-        <p style={{ padding: 20 }}>양식 데이터 불러오는 중...</p>
-      ) : !data ? (
-        <p style={{ padding: 20, color: "#999" }}>
-          {subjects.length === 0 ? "교과목을 먼저 등록하고 평가양식을 입력하세요." : "교과목을 선택하세요."}
-        </p>
-      ) : (
-        <>
-          {activePage === "p1_4" && (
-            <Pages1to4 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />
-          )}
-          {activePage === "p5" && (
-            <Page5 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />
-          )}
-          {activePage === "p6" && (
-            <Page6 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />
-          )}
-          {activePage === "p7"  && <Page7 data={data} />}
-          {activePage === "p8"  && <Page8 data={data} trainees={trainees} scores={scores} />}
-          {activePage === "p9"  && <Page9 data={data} trainees={trainees} scores={scores} selectedTraineeId={selectedTrainee} />}
-          {activePage === "p10" && <Page10 subjects={subjects} trainees={trainees} scores={scores} />}
-        </>
-      )}
     </div>
   );
 }
@@ -342,7 +452,7 @@ function HeaderBlock({ data, showExamInfo, examinee }) {
       <tbody>
         <tr>
           <td className="eval-label qdev-label">교과목명</td>
-          <td colSpan="5" className="eval-content">{data.subject_name}</td>
+          <td colSpan="5" className="eval-content"><strong>{data.subject_name}</strong></td>
         </tr>
         <tr>
           <td className="eval-label qdev-label" rowSpan={rows}>훈련요소</td>
@@ -421,7 +531,7 @@ function Pages1to4({ data, isEditing, draft, setDraft }) {
     <div className="eval-sheet">
       {/* ── Page 1 ── */}
       <div className="eval-page">
-        <h2 className="eval-main-title">교과목명 : {data.subject_name}</h2>
+        <h2 className="eval-main-title">교과목명 : <strong>{data.subject_name}</strong></h2>
         <h3 className="eval-section-title">1. 교과목 평가개요</h3>
         <table className="eval-table overview-table">
           <tbody>
@@ -559,7 +669,10 @@ function Pages1to4({ data, isEditing, draft, setDraft }) {
                       <input className="eo-edit-num" type="number" value={row.question_count} onChange={e => f3UpdateRow(idx, "question_count", Number(e.target.value))} />
                     </td>
                     <td className="center">
-                      <input className="eo-edit-input" value={row.eval_method} onChange={e => f3UpdateRow(idx, "eval_method", e.target.value)} />
+                      <select className="eo-edit-input" value={row.eval_method} onChange={e => f3UpdateRow(idx, "eval_method", e.target.value)} style={{ fontSize: 11, width: "100%" }}>
+                        <option value="">-- 선택 --</option>
+                        {NCS_EVAL_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                      </select>
                     </td>
                     <td className="no-print center">
                       <button className="eo-del-btn" onClick={() => f3DelRow(idx)}>✕</button>
@@ -605,7 +718,7 @@ function Pages1to4({ data, isEditing, draft, setDraft }) {
         <h3 className="eval-section-title">4. 평가문항 개발</h3>
         <table className="eval-table qdev-table">
           <tbody>
-            <tr><td className="eval-label qdev-label">교과목명</td><td colSpan="5" className="eval-content">{data.question_dev.subject_name}</td></tr>
+            <tr><td className="eval-label qdev-label">교과목명</td><td colSpan="5" className="eval-content"><strong>{data.question_dev.subject_name}</strong></td></tr>
             <TrainingElementsRows elements={data.question_dev.training_elements} />
             <tr><td className="eval-label qdev-label">평가방법</td><td colSpan="5" className="eval-content">{data.question_dev.method}</td></tr>
             <tr>
@@ -690,7 +803,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
     { label: "태도 :",                        key: "max_attitude",  max: maxAttitude },
   ];
 
-  const rowSpanCount = questions.length + KSAT_rows.length + 5;
+  const colCount = isEditing ? 5 : 4;
 
   return (
     <div className="eval-sheet">
@@ -742,20 +855,30 @@ function Page5({ data, isEditing, draft, setDraft }) {
         <table className="eval-table" style={{ marginTop: 8 }}>
           <thead>
             <tr>
-              <td className="eval-label" style={{ width: 90 }} rowSpan={rowSpanCount}>채점기준</td>
-              <th colSpan="4" className="center-th">평가문항</th>
-              <th style={{ width: 60 }}>기준</th>
-              <th style={{ width: 50 }}>배점</th>
+              <th colSpan={colCount} className="center">채점기준</th>
+            </tr>
+            <tr>
+              <th style={{ width: 40 }}>번호</th>
+              <th>평가문항</th>
+              <th style={{ width: 70 }}>기준</th>
+              <th style={{ width: 60 }}>배점</th>
               {isEditing && <th className="no-print eo-del-col">삭제</th>}
             </tr>
           </thead>
           <tbody>
+            {questions.length === 0 && isEditing && (
+              <tr><td colSpan={colCount} className="center" style={{ color: "#999", padding: 12 }}>평가문항 추가 버튼을 눌러 항목을 추가하세요.</td></tr>
+            )}
             {questions.map((q, idx) => (
               <tr key={idx}>
-                <td className="eval-content" colSpan="4">
+                <td className="center">{idx + 1}</td>
+                <td className="eval-content">
                   {isEditing
-                    ? <textarea className="eo-edit-ta" rows={2} value={q.question_text} onChange={e => f5iUpdateRow(idx, "question_text", e.target.value)} />
-                    : q.text}
+                    ? <RichEditor
+                        value={q.question_text}
+                        onChange={val => f5iUpdateRow(idx, "question_text", val)}
+                      />
+                    : <span className="eval-html-view" dangerouslySetInnerHTML={{ __html: q.text || "" }} />}
                 </td>
                 <td className="center">
                   {isEditing
@@ -774,24 +897,21 @@ function Page5({ data, isEditing, draft, setDraft }) {
                 )}
               </tr>
             ))}
-            <tr><td colSpan="4"></td><td></td><td></td>{isEditing && <td className="no-print"></td>}</tr>
+            <tr><td colSpan={colCount} style={{ height: 8 }}></td></tr>
             {KSAT_rows.map((r, idx) => (
               <tr key={idx}>
-                <td className="eval-content right-align" colSpan="4">{r.label}</td>
+                <td className="eval-content right-align" colSpan="3">{r.label}</td>
                 <td className="center">
                   {isEditing
                     ? <input className="eo-edit-num" type="number" value={r.max} onChange={e => f5cSet(r.key, Number(e.target.value))} />
                     : r.max}
                 </td>
-                <td className="center">{r.max}</td>
                 {isEditing && <td className="no-print"></td>}
               </tr>
             ))}
-            <tr><td colSpan="4"></td><td></td><td></td>{isEditing && <td className="no-print"></td>}</tr>
-            <tr><td colSpan="4"></td><td></td><td></td>{isEditing && <td className="no-print"></td>}</tr>
+            <tr><td colSpan={colCount} style={{ height: 8 }}></td></tr>
             <tr>
-              <td colSpan="4" className="center"><strong>합계</strong></td>
-              <td></td>
+              <td colSpan="3" className="center"><strong>합계</strong></td>
               <td className="center"><strong>{total}</strong></td>
               {isEditing && <td className="no-print"></td>}
             </tr>

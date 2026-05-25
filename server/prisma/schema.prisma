@@ -69,82 +69,96 @@ model facilities {
 }
 
 model form1_overview {
-  id                  Int      @id @default(autoincrement())
-  subject_id          Int      @unique(map: "sqlite_autoindex_form1_overview_1")
-  training_goals      String?  @default("")
-  equipment           String?  @default("")
-  eval_considerations String?  @default("")
-  area_knowledge      Int?     @default(0)
-  area_skill          Int?     @default(1)
-  area_attitude       Int?     @default(0)
-  subjects            subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                  Int                @id @default(autoincrement())
+  subject_id          Int
+  ncs_unit_id         Int?
+  training_goals      String?            @default("")
+  equipment           String?            @default("")
+  eval_considerations String?            @default("")
+  area_knowledge      Int?               @default(0)
+  area_skill          Int?               @default(1)
+  area_attitude       Int?               @default(0)
+  subjects            subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units   subject_ncs_units? @relation("form1_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model form2_performance {
-  id           Int      @id @default(autoincrement())
+  id           Int                @id @default(autoincrement())
   subject_id   Int
+  ncs_unit_id  Int?
   element_name String
-  criteria     String?  @default("")
-  sort_order   Int?     @default(0)
-  subjects     subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  criteria     String?            @default("")
+  sort_order   Int?               @default(0)
+  subjects     subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units subject_ncs_units? @relation("form2_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model form3_areas {
-  id             Int      @id @default(autoincrement())
+  id             Int                @id @default(autoincrement())
   subject_id     Int
+  ncs_unit_id    Int?
   element_name   String
-  question_link  String?  @default("")
-  score_k        Int?     @default(0)
-  score_s        Int?     @default(0)
-  score_a        Int?     @default(0)
-  score_q        Int?     @default(0)
-  total_score    Int?     @default(0)
-  question_count Int?     @default(0)
-  eval_method    String?  @default("")
-  sort_order     Int?     @default(0)
-  subjects       subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  question_link  String?            @default("")
+  score_k        Int?               @default(0)
+  score_s        Int?               @default(0)
+  score_a        Int?               @default(0)
+  score_q        Int?               @default(0)
+  total_score    Int?               @default(0)
+  question_count Int?               @default(0)
+  eval_method    String?            @default("")
+  sort_order     Int?               @default(0)
+  subjects       subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units subject_ncs_units? @relation("form3_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model form4_questions {
-  id         Int      @id @default(autoincrement())
-  subject_id Int      @unique(map: "sqlite_autoindex_form4_questions_1")
-  content    String?  @default("별도첨부")
-  subjects   subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id          Int                @id @default(autoincrement())
+  subject_id  Int
+  ncs_unit_id Int?
+  content     String?            @default("별도첨부")
+  subjects    subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units subject_ncs_units? @relation("form4_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model form5_criteria {
-  id               Int      @id @default(autoincrement())
-  subject_id       Int      @unique(map: "sqlite_autoindex_form5_criteria_1")
-  rm_rating        Int?     @default(0)
-  rm_checklist     Int?     @default(1)
-  rm_behavior      Int?     @default(0)
-  rm_anecdote      Int?     @default(0)
-  eval_notes       String?  @default("")
-  achievement_desc String?  @default("")
-  max_artifact     Int?     @default(60)
-  max_knowledge    Int?     @default(10)
-  max_skill        Int?     @default(20)
-  max_attitude     Int?     @default(10)
-  subjects         subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id               Int                @id @default(autoincrement())
+  subject_id       Int
+  ncs_unit_id      Int?
+  rm_rating        Int?               @default(0)
+  rm_checklist     Int?               @default(1)
+  rm_behavior      Int?               @default(0)
+  rm_anecdote      Int?               @default(0)
+  eval_notes       String?            @default("")
+  achievement_desc String?            @default("")
+  max_artifact     Int?               @default(60)
+  max_knowledge    Int?               @default(10)
+  max_skill        Int?               @default(20)
+  max_attitude     Int?               @default(10)
+  subjects         subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units subject_ncs_units? @relation("form5c_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model form5_qitems {
-  id             Int      @id @default(autoincrement())
+  id             Int                @id @default(autoincrement())
   subject_id     Int
+  ncs_unit_id    Int?
   question_text  String
-  criteria_range String?  @default("")
-  max_score      Int?     @default(0)
-  sort_order     Int?     @default(0)
-  subjects       subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  criteria_range String?            @default("")
+  max_score      Int?               @default(0)
+  sort_order     Int?               @default(0)
+  subjects       subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units subject_ncs_units? @relation("form5i_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model form6_model {
-  id          Int      @id @default(autoincrement())
-  subject_id  Int      @unique(map: "sqlite_autoindex_form6_model_1")
-  result      String?  @default("별도첨부")
-  submission  String?  @default("")
-  storage_url String?  @default("")
-  subjects    subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id          Int                @id @default(autoincrement())
+  subject_id  Int
+  ncs_unit_id Int?
+  result      String?            @default("별도첨부")
+  submission  String?            @default("")
+  storage_url String?            @default("")
+  subjects    subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subject_ncs_units subject_ncs_units? @relation("form6_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model instructors {
@@ -198,6 +212,25 @@ model subject_elements {
   subjects   subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
+model subject_ncs_units {
+  id                Int                @id @default(autoincrement())
+  subject_id        Int
+  ncs_unit_name     String             @default("")
+  ncs_unit_code     String             @default("")
+  ncs_level         Int                @default(0)
+  training_hours    Int                @default(0)
+  eval_method       String             @default("")
+  sort_order        Int                @default(0)
+  subjects          subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  form1_overview    form1_overview[]   @relation("form1_ncs_unit")
+  form2_performance form2_performance[] @relation("form2_ncs_unit")
+  form3_areas       form3_areas[]      @relation("form3_ncs_unit")
+  form4_questions   form4_questions[]  @relation("form4_ncs_unit")
+  form5_criteria    form5_criteria[]   @relation("form5c_ncs_unit")
+  form5_qitems      form5_qitems[]     @relation("form5i_ncs_unit")
+  form6_model       form6_model[]      @relation("form6_ncs_unit")
+}
+
 model subjects {
   id                     Int                 @id @default(autoincrement())
   round_num              Int
@@ -221,16 +254,17 @@ model subjects {
   training_hours         Int?                @default(0)
   teaching_method        String?             @default("")
   subject_type           String?             @default("ncs_major")
-  form1_overview         form1_overview?
+  form1_overview         form1_overview[]
   form2_performance      form2_performance[]
   form3_areas            form3_areas[]
-  form4_questions        form4_questions?
-  form5_criteria         form5_criteria?
+  form4_questions        form4_questions[]
+  form5_criteria         form5_criteria[]
   form5_qitems           form5_qitems[]
-  form6_model            form6_model?
+  form6_model            form6_model[]
   poor_performers        poor_performers[]
   retest_schedules       retest_schedules[]
   subject_elements       subject_elements[]
+  subject_ncs_units      subject_ncs_units[]
   courses                courses?            @relation(fields: [course_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 

@@ -13,6 +13,10 @@ export async function parsePdf(req, res) {
   if (!req.file) return res.status(400).json({ message: "PDF 파일을 첨부하세요." });
   const text = await extractPdfText(req.file.buffer);
   const parsed = parseHrdnetText(text);
+  // 교과편성연계표 주변 라인을 디버그용으로 포함
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const start = lines.findIndex(l => /교과편성연계표/.test(l));
+  parsed._debug_curriculum_lines = start >= 0 ? lines.slice(start, start + 60) : [];
   res.json(parsed);
 }
 
@@ -61,15 +65,29 @@ export async function applyPdf(req, res) {
             course_id: cid,
           },
         });
+        // ncs_units 저장 (다중 능력단위)
+        if (s.ncs_units?.length) {
+          await tx.subject_ncs_units.createMany({
+            data: s.ncs_units.map((u, i) => ({
+              subject_id: sub.id,
+              ncs_unit_name: u.ncs_unit_name ?? "",
+              ncs_unit_code: u.ncs_unit_code ?? "",
+              ncs_level: u.ncs_level ?? 0,
+              training_hours: u.training_hours ?? 0,
+              eval_method: u.eval_method ?? "",
+              sort_order: i,
+            })),
+          });
+        }
+
         if (s.teaching_method) {
           const ec = [
             s.teaching_method && `교수학습방법: ${s.teaching_method}`,
             s.teaching_method_detail && `상세방법: ${s.teaching_method_detail}`,
             s.eval_method_detail && `평가방법: ${s.eval_method_detail}`,
           ].filter(Boolean).join(" / ");
-          await tx.form1_overview.createMany({
-            data: [{ subject_id: sub.id, eval_considerations: ec }],
-            skipDuplicates: true,
+          await tx.form1_overview.create({
+            data: { subject_id: sub.id, eval_considerations: ec },
           });
         }
       } catch (err) {

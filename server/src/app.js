@@ -1,5 +1,8 @@
 import express from "express";
 import cors from "cors";
+import { fileURLToPath } from "url";
+import path from "path";
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 import traineeRoutes from "./routes/traineeRoutes.js";
 import courseRoutes from "./routes/courseRoutes.js";
@@ -14,11 +17,13 @@ import settingsRoutes from "./routes/settingsRoutes.js";
 import ncsRoutes from "./routes/ncsRoutes.js";
 import hrdnetRoutes from "./routes/hrdnetRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
+import uploadRoutes from "./routes/uploadRoutes.js";
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use("/uploads", express.static(path.join(__dirname, "../../uploads")));
 
 app.get("/api/health", (_, res) => res.json({ ok: true }));
 
@@ -35,6 +40,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api", ncsRoutes);
 app.use("/api", hrdnetRoutes);
 app.use("/api", chatRoutes);
+app.use("/api", uploadRoutes);
 
 /* 전역 에러 핸들러 */
 app.use((err, req, res, _next) => {

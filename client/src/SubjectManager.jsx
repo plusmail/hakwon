@@ -1,11 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import evalData from "./evalOverviewData.json";
 import SubjectFormEditor from "./SubjectFormEditor";
 
 const api = axios.create({ baseURL: "http://localhost:4000/api" });
 
-const EVAL_METHODS = ["포트폴리오", "지필평가", "작업장 평가", "구술평가", "관찰평가"];
+export const NCS_EVAL_METHODS = [
+  "포트폴리오",
+  "문제해결시나리오",
+  "서술형시험",
+  "사례연구",
+  "평가자 질문",
+  "평가자 체크리스트",
+  "피평가자 체크리스트",
+  "일지/저널",
+  "역할연기",
+  "구두발표",
+  "작업장평가",
+];
+const EVAL_METHODS = NCS_EVAL_METHODS;
 
 const blankForm = {
   round_num: 1,
@@ -13,7 +26,7 @@ const blankForm = {
   is_ncs: false,
   ncs_unit_name: "",
   ncs_unit_code: "",
-  eval_method: "포트폴리오",
+  eval_method: "",
   question_count: 0,
   eval_hours: 2,
   max_score: 100,
@@ -27,11 +40,14 @@ const blankForm = {
 export default function SubjectManager({ courseId }) {
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [editingId, setEditingId] = useState(null); // null = list, "new" = new, number = edit subject info
-  const [formSubject, setFormSubject] = useState(null); // { id, name } = open form editor
+  const [editingId, setEditingId] = useState(null);
+  const [formSubject, setFormSubject] = useState(null);
   const [form, setForm] = useState(blankForm);
   const [msg, setMsg] = useState("");
   const [importing, setImporting] = useState(false);
+  const [expandedIds, setExpandedIds] = useState(new Set());
+  const dragIdx = useRef(null);
+  const [dragOverIdx, setDragOverIdx] = useState(null);
 
   async function fetchSubjects() {
     setLoading(true);
@@ -59,7 +75,7 @@ export default function SubjectManager({ courseId }) {
       is_ncs: Boolean(sub.is_ncs),
       ncs_unit_name: sub.ncs_unit_name || "",
       ncs_unit_code: sub.ncs_unit_code || "",
-      eval_method: sub.eval_method || "포트폴리오",
+      eval_method: sub.eval_method || "",
       question_count: sub.question_count || 0,
       eval_hours: sub.eval_hours || 2,
       max_score: sub.max_score || 100,
@@ -129,6 +145,41 @@ export default function SubjectManager({ courseId }) {
     } catch (err) {
       setMsg(err.response?.data?.message || "삭제에 실패했습니다.");
     }
+  }
+
+  function toggleExpand(id) {
+    setExpandedIds(p => {
+      const next = new Set(p);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  function handleDragStart(idx) {
+    dragIdx.current = idx;
+  }
+
+  function handleDragOver(e, idx) {
+    e.preventDefault();
+    if (dragIdx.current === null || dragIdx.current === idx) return;
+    setDragOverIdx(idx);
+    setSubjects(prev => {
+      const arr = [...prev];
+      const [moved] = arr.splice(dragIdx.current, 1);
+      arr.splice(idx, 0, moved);
+      dragIdx.current = idx;
+      return arr;
+    });
+  }
+
+  async function handleDragEnd() {
+    setDragOverIdx(null);
+    dragIdx.current = null;
+    try {
+      await api.patch("/subjects/reorder", {
+        items: subjects.map((s, i) => ({ id: s.id, sort_order: i })),
+      });
+    } catch {}
   }
 
   async function importFromExcel() {
@@ -201,6 +252,7 @@ export default function SubjectManager({ courseId }) {
             <label>
               평가방법
               <select value={form.eval_method} onChange={e => setField("eval_method", e.target.value)}>
+                <option value="">-- 선택 --</option>
                 {EVAL_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </label>
@@ -321,60 +373,160 @@ export default function SubjectManager({ courseId }) {
 
       {loading ? (
         <p>불러오는 중...</p>
+      ) : subjects.length === 0 ? (
+        <p style={{ color: "#aaa", padding: "20px 0" }}>등록된 교과목이 없습니다.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th style={{ width: 42 }}>차수</th>
-              <th>교과목명</th>
-              <th>평가방법</th>
-              <th style={{ width: 50 }}>문항수</th>
-              <th style={{ width: 80 }}>평가일</th>
-              <th>평가자</th>
-              <th style={{ width: 60 }}>NCS</th>
-              <th style={{ width: 40 }}>색상</th>
-              <th style={{ width: 110 }}>훈련요소</th>
-              <th style={{ width: 90 }}>관리</th>
-            </tr>
-          </thead>
-          <tbody>
-            {subjects.map(sub => (
-              <tr key={sub.id} style={{ background: sub.row_color !== "#ffffff" ? sub.row_color + "44" : undefined }}>
-                <td>{sub.round_num}차</td>
-                <td style={{ textAlign: "left", fontWeight: 600 }}>{sub.name}</td>
-                <td>{sub.eval_method}</td>
-                <td>{sub.question_count || "-"}</td>
-                <td style={{ fontSize: 12 }}>{sub.exam_date || "-"}</td>
-                <td>{sub.examiner || "-"}</td>
-                <td>{sub.is_ncs ? <span style={{ color: "#1a7a1a", fontWeight: 700 }}>●</span> : "-"}</td>
-                <td>
-                  <span style={{
-                    display: "inline-block",
-                    width: 18,
-                    height: 18,
-                    background: sub.row_color,
-                    border: "1px solid #aaa",
-                    borderRadius: 3,
-                    verticalAlign: "middle"
-                  }} />
-                </td>
-                <td style={{ fontSize: 12, color: "#555" }}>
-                  {sub.elements?.length > 0
-                    ? `${sub.elements.length}개`
-                    : <span style={{ color: "#bbb" }}>없음</span>}
-                </td>
-                <td className="manage">
-                  <button onClick={() => setFormSubject({ id: sub.id, name: sub.name, ncs_unit_code: sub.ncs_unit_code, ncs_unit_name: sub.ncs_unit_name })}>양식 편집</button>
-                  <button onClick={() => startEdit(sub)}>수정</button>
-                  <button className="danger" onClick={() => handleDelete(sub.id, sub.name)}>삭제</button>
-                </td>
-              </tr>
-            ))}
-            {subjects.length === 0 && (
-              <tr><td colSpan="10">등록된 교과목이 없습니다.</td></tr>
-            )}
-          </tbody>
-        </table>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {subjects.map((sub, idx) => {
+            const expanded = expandedIds.has(sub.id);
+            const isDragging = dragOverIdx === idx;
+            return (
+              <div
+                key={sub.id}
+                draggable
+                onDragStart={() => handleDragStart(idx)}
+                onDragOver={e => handleDragOver(e, idx)}
+                onDragEnd={handleDragEnd}
+                style={{
+                  border: `2px solid ${isDragging ? "#4263eb" : "#dee2e6"}`,
+                  borderRadius: 8,
+                  background: sub.row_color !== "#ffffff" ? sub.row_color + "22" : "#fff",
+                  overflow: "hidden",
+                  boxShadow: isDragging ? "0 4px 16px rgba(66,99,235,0.25)" : "0 1px 3px rgba(0,0,0,0.06)",
+                  opacity: dragIdx.current === idx ? 0.5 : 1,
+                  transition: "box-shadow 0.15s",
+                }}
+              >
+                {/* ── 교과목 헤더 행 ── */}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px" }}>
+                  {/* 드래그 핸들 */}
+                  <span
+                    title="드래그하여 순서 변경"
+                    style={{ cursor: "grab", fontSize: 16, color: "#adb5bd", flexShrink: 0, lineHeight: 1, userSelect: "none" }}
+                  >⠿</span>
+
+                  {/* 순서번호 */}
+                  <span style={{ fontSize: 12, color: "#868e96", minWidth: 28, textAlign: "center", background: "#f1f3f5", borderRadius: 12, padding: "1px 6px" }}>
+                    {idx + 1}
+                  </span>
+
+                  {/* 차수 */}
+                  <span style={{ fontSize: 12, color: "#495057", minWidth: 28, flexShrink: 0 }}>{sub.round_num}차</span>
+
+                  {/* 색상 바 */}
+                  <span style={{ width: 6, height: 32, background: sub.row_color, borderRadius: 3, flexShrink: 0, border: "1px solid #dee2e6" }} />
+
+                  {/* 교과목명 */}
+                  <span style={{ fontWeight: 700, fontSize: 14, flex: 1, color: "#212529", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {sub.name}
+                  </span>
+
+                  {/* 평가방법 */}
+                  {sub.eval_method && (
+                    <span style={{ fontSize: 11, padding: "2px 8px", background: "#e7f5ff", color: "#1971c2", borderRadius: 12, flexShrink: 0 }}>
+                      {sub.eval_method}
+                    </span>
+                  )}
+
+                  {/* 평가일 */}
+                  {sub.exam_date && (
+                    <span style={{ fontSize: 11, color: "#868e96", flexShrink: 0 }}>{sub.exam_date}</span>
+                  )}
+
+                  {/* 평가자 */}
+                  {sub.examiner && (
+                    <span style={{ fontSize: 11, color: "#495057", flexShrink: 0 }}>{sub.examiner}</span>
+                  )}
+
+                  {/* NCS 뱃지 */}
+                  {sub.is_ncs ? (
+                    <span style={{ fontSize: 10, padding: "1px 6px", background: "#ebfbee", color: "#2f9e44", borderRadius: 10, fontWeight: 700, flexShrink: 0 }}>NCS</span>
+                  ) : null}
+
+                  {/* 펼치기 버튼 */}
+                  <button
+                    onClick={() => toggleExpand(sub.id)}
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13, color: "#868e96", padding: "2px 4px", flexShrink: 0 }}
+                    title="능력단위 및 훈련요소 보기"
+                  >
+                    {expanded ? "▲" : "▼"}
+                  </button>
+
+                  {/* 관리 버튼 */}
+                  <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                    <button style={{ fontSize: 12, padding: "3px 8px" }}
+                      onClick={() => setFormSubject({ id: sub.id, name: sub.name, ncs_unit_code: sub.ncs_unit_code, ncs_unit_name: sub.ncs_unit_name })}>
+                      양식편집
+                    </button>
+                    <button style={{ fontSize: 12, padding: "3px 8px" }} onClick={() => startEdit(sub)}>수정</button>
+                    <button className="danger" style={{ fontSize: 12, padding: "3px 8px" }} onClick={() => handleDelete(sub.id, sub.name)}>삭제</button>
+                  </div>
+                </div>
+
+                {/* ── 능력단위 서브 패널 ── */}
+                {expanded && (
+                  <div style={{ borderTop: "1px solid #f1f3f5", background: "#f8f9fa", padding: "8px 16px 10px 52px" }}>
+                    {/* 능력단위 — ncs_units 다중 지원 */}
+                    <div style={{ marginBottom: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "#1971c2", marginBottom: 4, display: "block" }}>능력단위</span>
+                      {sub.ncs_units?.length > 0 ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                          {sub.ncs_units.map((u, ui) => (
+                            <div key={ui} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+                              <span style={{ color: "#868e96", minWidth: 16 }}>{ui + 1}.</span>
+                              <span style={{ color: "#adb5bd", fontSize: 11, fontFamily: "monospace" }}>[{u.ncs_unit_code}]</span>
+                              <span style={{ color: "#212529", fontWeight: 600 }}>{u.ncs_unit_name}</span>
+                              <span style={{ fontSize: 11, padding: "1px 6px", background: "#e8f4fd", color: "#1864ab", borderRadius: 10 }}>수준 {u.ncs_level}</span>
+                              <span style={{ fontSize: 11, color: "#495057" }}>{u.training_hours}h</span>
+                              {u.eval_method && (
+                                <span style={{ fontSize: 11, padding: "1px 6px", background: "#f3f0ff", color: "#7048e8", borderRadius: 10 }}>{u.eval_method}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : sub.ncs_unit_name ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+                          <span style={{ color: "#adb5bd", fontSize: 11, fontFamily: "monospace" }}>[{sub.ncs_unit_code}]</span>
+                          <span style={{ color: "#212529" }}>{sub.ncs_unit_name}</span>
+                          {sub.ncs_level > 0 && <span style={{ fontSize: 11, padding: "1px 6px", background: "#e8f4fd", color: "#1864ab", borderRadius: 10 }}>수준 {sub.ncs_level}</span>}
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: 12, color: "#aaa" }}>미설정</span>
+                      )}
+                    </div>
+
+                    {/* 훈련요소 */}
+                    <div>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "#7048e8", marginRight: 8 }}>훈련요소</span>
+                      {sub.elements?.length > 0 ? (
+                        <span style={{ fontSize: 12, color: "#495057" }}>
+                          {sub.elements.map((el, i) => (
+                            <span key={i}>
+                              <span style={{ color: "#7048e8", marginRight: 2 }}>{i + 1}.</span>
+                              {el.name || el}
+                              {i < sub.elements.length - 1 && <span style={{ color: "#ccc", margin: "0 6px" }}>|</span>}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 12, color: "#aaa" }}>없음</span>
+                      )}
+                    </div>
+
+                    {/* 추가 정보 */}
+                    <div style={{ marginTop: 6, display: "flex", gap: 16, fontSize: 11, color: "#868e96" }}>
+                      {sub.question_count > 0 && <span>문항수: {sub.question_count}</span>}
+                      {sub.eval_hours > 0 && <span>평가시간: {sub.eval_hours}시간</span>}
+                      {sub.max_score > 0 && <span>만점: {sub.max_score}점</span>}
+                      {sub.ncs_level > 0 && <span>수준: {sub.ncs_level}</span>}
+                      {sub.training_hours > 0 && <span>훈련시간: {sub.training_hours}h</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

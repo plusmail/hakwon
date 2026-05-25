@@ -1,13 +1,21 @@
 import { prisma } from "../lib/db.js";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PDF_DIR = path.join(__dirname, "../../../uploads/pdfs");
 
-function flatSubject({ subject_elements, ...s }) {
-  return { ...s, elements: subject_elements || [] };
+function flatSubject({ subject_elements, subject_ncs_units, ...s }) {
+  return { ...s, elements: subject_elements || [], ncs_units: subject_ncs_units || [] };
 }
 
 async function subjectWithElements(id) {
   const row = await prisma.subjects.findUnique({
     where: { id: Number(id) },
-    include: { subject_elements: { orderBy: { sort_order: "asc" } } },
+    include: {
+      subject_elements: { orderBy: { sort_order: "asc" } },
+      subject_ncs_units: { orderBy: { sort_order: "asc" } },
+    },
   });
   return row ? flatSubject(row) : null;
 }
@@ -29,10 +37,24 @@ export async function getSubjects(req, res) {
   const course_id = req.query.course_id ? Number(req.query.course_id) : undefined;
   const rows = await prisma.subjects.findMany({
     where: course_id != null ? { course_id } : undefined,
-    include: { subject_elements: { orderBy: { sort_order: "asc" } } },
+    include: {
+      subject_elements: { orderBy: { sort_order: "asc" } },
+      subject_ncs_units: { orderBy: { sort_order: "asc" } },
+    },
     orderBy: [{ sort_order: "asc" }, { round_num: "asc" }],
   });
   res.json(rows.map(flatSubject));
+}
+
+export async function reorderSubjects(req, res) {
+  const items = req.body.items || []; // [{ id, sort_order }]
+  await prisma.$transaction(
+    items.map(item => prisma.subjects.update({
+      where: { id: Number(item.id) },
+      data: { sort_order: Number(item.sort_order) },
+    }))
+  );
+  res.json({ ok: true });
 }
 
 export async function getSubject(req, res) {
@@ -139,35 +161,38 @@ export async function deleteSubject(req, res) {
   }
 }
 
+/* ncs_unit_id helper: query param ?unit=X or body.ncs_unit_id */
+function getUnitId(req) {
+  const v = req.query.unit ?? req.body?.ncs_unit_id;
+  return v != null && v !== "" ? Number(v) : null;
+}
+
+/* find-then-upsert helper for single-row-per-(subject,unit) forms */
+async function formUpsert(model, where, data) {
+  const existing = await model.findFirst({ where });
+  if (existing) return model.update({ where: { id: existing.id }, data });
+  return model.create({ data: { ...where, ...data } });
+}
+
 /* ── Form 1 ── */
 export async function getForm1(req, res) {
   const sid = Number(req.params.id);
-  const row = await prisma.form1_overview.findUnique({ where: { subject_id: sid } });
-  res.json(row || { subject_id: sid, training_goals: "", equipment: "", eval_considerations: "", area_knowledge: 0, area_skill: 1, area_attitude: 0 });
+  const uid = getUnitId(req);
+  const row = await prisma.form1_overview.findFirst({ where: { subject_id: sid, ncs_unit_id: uid } });
+  res.json(row || { subject_id: sid, ncs_unit_id: uid, training_goals: "", equipment: "", eval_considerations: "", area_knowledge: 0, area_skill: 1, area_attitude: 0 });
 }
 
 export async function putForm1(req, res) {
   const f = req.body;
   const sid = Number(req.params.id);
-  await prisma.form1_overview.upsert({
-    where: { subject_id: sid },
-    update: {
-      training_goals: f.training_goals ?? "",
-      equipment: f.equipment ?? "",
-      eval_considerations: f.eval_considerations ?? "",
-      area_knowledge: f.area_knowledge ? 1 : 0,
-      area_skill: f.area_skill ? 1 : 0,
-      area_attitude: f.area_attitude ? 1 : 0,
-    },
-    create: {
-      subject_id: sid,
-      training_goals: f.training_goals ?? "",
-      equipment: f.equipment ?? "",
-      eval_considerations: f.eval_considerations ?? "",
-      area_knowledge: f.area_knowledge ? 1 : 0,
-      area_skill: f.area_skill ? 1 : 0,
-      area_attitude: f.area_attitude ? 1 : 0,
-    },
+  const uid = getUnitId(req);
+  await formUpsert(prisma.form1_overview, { subject_id: sid, ncs_unit_id: uid }, {
+    training_goals: f.training_goals ?? "",
+    equipment: f.equipment ?? "",
+    eval_considerations: f.eval_considerations ?? "",
+    area_knowledge: f.area_knowledge ? 1 : 0,
+    area_skill: f.area_skill ? 1 : 0,
+    area_attitude: f.area_attitude ? 1 : 0,
   });
   res.json({ ok: true });
 }
@@ -175,31 +200,33 @@ export async function putForm1(req, res) {
 /* ── Form 2 ── */
 export async function getForm2(req, res) {
   const sid = Number(req.params.id);
+  const uid = getUnitId(req);
   const rows = await prisma.form2_performance.findMany({
-    where: { subject_id: sid },
+    where: { subject_id: sid, ncs_unit_id: uid },
     orderBy: { sort_order: "asc" },
   });
   if (rows.length > 0) return res.json(rows);
 
-  // form2 비어있으면 subject_elements로 초기화
   const elements = await prisma.subject_elements.findMany({
     where: { subject_id: sid },
     orderBy: { sort_order: "asc" },
   });
   res.json(elements.map((e, i) => ({
-    id: null, subject_id: sid, element_name: e.name, criteria: "", sort_order: i,
+    id: null, subject_id: sid, ncs_unit_id: uid, element_name: e.name, criteria: "", sort_order: i,
   })));
 }
 
 export async function putForm2(req, res) {
   const sid = Number(req.params.id);
+  const uid = getUnitId(req);
   const items = req.body.items || [];
   await prisma.$transaction(async (tx) => {
-    await tx.form2_performance.deleteMany({ where: { subject_id: sid } });
+    await tx.form2_performance.deleteMany({ where: { subject_id: sid, ncs_unit_id: uid } });
     if (items.length) {
       await tx.form2_performance.createMany({
         data: items.map((item, i) => ({
           subject_id: sid,
+          ncs_unit_id: uid,
           element_name: item.element_name,
           criteria: item.criteria ?? "",
           sort_order: i,
@@ -214,19 +241,19 @@ export async function putForm2(req, res) {
 /* ── Form 3 ── */
 export async function getForm3(req, res) {
   const sid = Number(req.params.id);
+  const uid = getUnitId(req);
   const rows = await prisma.form3_areas.findMany({
-    where: { subject_id: sid },
+    where: { subject_id: sid, ncs_unit_id: uid },
     orderBy: { sort_order: "asc" },
   });
   if (rows.length > 0) return res.json(rows);
 
-  // form3 비어있으면 subject_elements로 초기화
   const elements = await prisma.subject_elements.findMany({
     where: { subject_id: sid },
     orderBy: { sort_order: "asc" },
   });
   res.json(elements.map((e, i) => ({
-    id: null, subject_id: sid, element_name: e.name,
+    id: null, subject_id: sid, ncs_unit_id: uid, element_name: e.name,
     question_link: "", score_k: 0, score_s: 0, score_a: 0, score_q: 0,
     total_score: 0, question_count: 0, eval_method: "", sort_order: i,
   })));
@@ -234,13 +261,15 @@ export async function getForm3(req, res) {
 
 export async function putForm3(req, res) {
   const sid = Number(req.params.id);
+  const uid = getUnitId(req);
   const items = req.body.items || [];
   await prisma.$transaction(async (tx) => {
-    await tx.form3_areas.deleteMany({ where: { subject_id: sid } });
+    await tx.form3_areas.deleteMany({ where: { subject_id: sid, ncs_unit_id: uid } });
     if (items.length) {
       await tx.form3_areas.createMany({
         data: items.map((item, i) => ({
           subject_id: sid,
+          ncs_unit_id: uid,
           element_name: item.element_name,
           question_link: item.question_link ?? "",
           score_k: item.score_k ?? 0,
@@ -261,72 +290,57 @@ export async function putForm3(req, res) {
 /* ── Form 4 ── */
 export async function getForm4(req, res) {
   const sid = Number(req.params.id);
-  const row = await prisma.form4_questions.findUnique({ where: { subject_id: sid } });
-  res.json(row || { subject_id: sid, content: "별도첨부" });
+  const uid = getUnitId(req);
+  const row = await prisma.form4_questions.findFirst({ where: { subject_id: sid, ncs_unit_id: uid } });
+  res.json(row || { subject_id: sid, ncs_unit_id: uid, content: "별도첨부" });
 }
 
 export async function putForm4(req, res) {
   const sid = Number(req.params.id);
-  await prisma.form4_questions.upsert({
-    where: { subject_id: sid },
-    update: { content: req.body.content ?? "별도첨부" },
-    create: { subject_id: sid, content: req.body.content ?? "별도첨부" },
-  });
+  const uid = getUnitId(req);
+  await formUpsert(prisma.form4_questions, { subject_id: sid, ncs_unit_id: uid }, { content: req.body.content ?? "별도첨부" });
   res.json({ ok: true });
 }
 
 /* ── Form 5 ── */
 export async function getForm5(req, res) {
   const sid = Number(req.params.id);
+  const uid = getUnitId(req);
   const [criteria, items] = await Promise.all([
-    prisma.form5_criteria.findUnique({ where: { subject_id: sid } }),
-    prisma.form5_qitems.findMany({ where: { subject_id: sid }, orderBy: { sort_order: "asc" } }),
+    prisma.form5_criteria.findFirst({ where: { subject_id: sid, ncs_unit_id: uid } }),
+    prisma.form5_qitems.findMany({ where: { subject_id: sid, ncs_unit_id: uid }, orderBy: { sort_order: "asc" } }),
   ]);
   res.json({
-    criteria: criteria || { subject_id: sid, rm_rating: 0, rm_checklist: 1, rm_behavior: 0, rm_anecdote: 0, eval_notes: "", achievement_desc: "", max_artifact: 60, max_knowledge: 10, max_skill: 20, max_attitude: 10 },
+    criteria: criteria || { subject_id: sid, ncs_unit_id: uid, rm_rating: 0, rm_checklist: 1, rm_behavior: 0, rm_anecdote: 0, eval_notes: "", achievement_desc: "", max_artifact: 60, max_knowledge: 10, max_skill: 20, max_attitude: 10 },
     items: items || [],
   });
 }
 
 export async function putForm5(req, res) {
   const sid = Number(req.params.id);
+  const uid = getUnitId(req);
   const { criteria, items } = req.body;
   const c = criteria || {};
   await prisma.$transaction(async (tx) => {
-    await tx.form5_criteria.upsert({
-      where: { subject_id: sid },
-      update: {
-        rm_rating: c.rm_rating ? 1 : 0,
-        rm_checklist: c.rm_checklist ? 1 : 0,
-        rm_behavior: c.rm_behavior ? 1 : 0,
-        rm_anecdote: c.rm_anecdote ? 1 : 0,
-        eval_notes: c.eval_notes ?? "",
-        achievement_desc: c.achievement_desc ?? "",
-        max_artifact: c.max_artifact ?? 60,
-        max_knowledge: c.max_knowledge ?? 10,
-        max_skill: c.max_skill ?? 20,
-        max_attitude: c.max_attitude ?? 10,
-      },
-      create: {
-        subject_id: sid,
-        rm_rating: c.rm_rating ? 1 : 0,
-        rm_checklist: c.rm_checklist ? 1 : 0,
-        rm_behavior: c.rm_behavior ? 1 : 0,
-        rm_anecdote: c.rm_anecdote ? 1 : 0,
-        eval_notes: c.eval_notes ?? "",
-        achievement_desc: c.achievement_desc ?? "",
-        max_artifact: c.max_artifact ?? 60,
-        max_knowledge: c.max_knowledge ?? 10,
-        max_skill: c.max_skill ?? 20,
-        max_attitude: c.max_attitude ?? 10,
-      },
+    await formUpsert(tx.form5_criteria, { subject_id: sid, ncs_unit_id: uid }, {
+      rm_rating: c.rm_rating ? 1 : 0,
+      rm_checklist: c.rm_checklist ? 1 : 0,
+      rm_behavior: c.rm_behavior ? 1 : 0,
+      rm_anecdote: c.rm_anecdote ? 1 : 0,
+      eval_notes: c.eval_notes ?? "",
+      achievement_desc: c.achievement_desc ?? "",
+      max_artifact: c.max_artifact ?? 60,
+      max_knowledge: c.max_knowledge ?? 10,
+      max_skill: c.max_skill ?? 20,
+      max_attitude: c.max_attitude ?? 10,
     });
-    await tx.form5_qitems.deleteMany({ where: { subject_id: sid } });
+    await tx.form5_qitems.deleteMany({ where: { subject_id: sid, ncs_unit_id: uid } });
     const qitems = items || [];
     if (qitems.length) {
       await tx.form5_qitems.createMany({
         data: qitems.map((q, i) => ({
           subject_id: sid,
+          ncs_unit_id: uid,
           question_text: q.question_text,
           criteria_range: q.criteria_range ?? "",
           max_score: q.max_score ?? 0,
@@ -341,17 +355,17 @@ export async function putForm5(req, res) {
 /* ── Form 6 ── */
 export async function getForm6(req, res) {
   const sid = Number(req.params.id);
-  const row = await prisma.form6_model.findUnique({ where: { subject_id: sid } });
-  res.json(row || { subject_id: sid, result: "별도첨부", submission: "", storage_url: "" });
+  const uid = getUnitId(req);
+  const row = await prisma.form6_model.findFirst({ where: { subject_id: sid, ncs_unit_id: uid } });
+  res.json(row || { subject_id: sid, ncs_unit_id: uid, result: "별도첨부", submission: "", storage_url: "" });
 }
 
 export async function putForm6(req, res) {
   const f = req.body;
   const sid = Number(req.params.id);
-  await prisma.form6_model.upsert({
-    where: { subject_id: sid },
-    update: { result: f.result ?? "별도첨부", submission: f.submission ?? "", storage_url: f.storage_url ?? "" },
-    create: { subject_id: sid, result: f.result ?? "별도첨부", submission: f.submission ?? "", storage_url: f.storage_url ?? "" },
+  const uid = getUnitId(req);
+  await formUpsert(prisma.form6_model, { subject_id: sid, ncs_unit_id: uid }, {
+    result: f.result ?? "별도첨부", submission: f.submission ?? "", storage_url: f.storage_url ?? "",
   });
   res.json({ ok: true });
 }
@@ -456,17 +470,17 @@ export async function importFromExcel(req, res) {
       });
       created++;
       if (s.form1) {
-        await prisma.form1_overview.createMany({
-          data: [{
+        await prisma.form1_overview.create({
+          data: {
             subject_id: sub.id,
+            ncs_unit_id: null,
             training_goals: s.form1.training_goals || "",
             equipment: s.form1.equipment || "",
             eval_considerations: s.form1.eval_considerations || "",
             area_knowledge: s.form1.area_knowledge ? 1 : 0,
             area_skill: s.form1.area_skill ? 1 : 0,
             area_attitude: s.form1.area_attitude ? 1 : 0,
-          }],
-          skipDuplicates: true,
+          },
         });
       }
     } catch {
@@ -474,4 +488,28 @@ export async function importFromExcel(req, res) {
     }
   }
   res.json({ created });
+}
+
+/* ── 교과목 PDF 관리 ── */
+
+export async function getSubjectPdf(req, res) {
+  const filePath = path.join(PDF_DIR, `subject_${req.params.id}.pdf`);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ exists: false });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="subject_${req.params.id}.pdf"`);
+  fs.createReadStream(filePath).pipe(res);
+}
+
+export async function uploadSubjectPdf(req, res) {
+  if (!req.file) return res.status(400).json({ message: "PDF 파일이 없습니다." });
+  fs.mkdirSync(PDF_DIR, { recursive: true });
+  const filePath = path.join(PDF_DIR, `subject_${req.params.id}.pdf`);
+  fs.writeFileSync(filePath, req.file.buffer);
+  res.json({ ok: true, url: `/uploads/pdfs/subject_${req.params.id}.pdf` });
+}
+
+export async function deleteSubjectPdf(req, res) {
+  const filePath = path.join(PDF_DIR, `subject_${req.params.id}.pdf`);
+  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  res.json({ ok: true });
 }

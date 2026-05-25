@@ -10,19 +10,42 @@ const TARGETS = [
   { key: "eval_considerations",label: "평가 고려사항",   color: "#e67700", bg: "#fff9db" },
 ];
 
-export default function PdfReviewModal({ file, onApply, onAutoParse, onClose }) {
+export default function PdfReviewModal({ file, subjectId, initialAssignments, onApply, onAutoParse, onReplacePdf, onClose }) {
   const [pdfUrl, setPdfUrl]     = useState("");
   const [pages, setPages]       = useState([]);
   const [loading, setLoading]   = useState(true);
   const [selection, setSelection] = useState("");
   const [activeTarget, setActiveTarget] = useState("training_goals");
-  const [elementIdx, setElementIdx] = useState(null); // 수행내용 추가 대상 요소 인덱스
-  const [assignments, setAssignments] = useState({
-    training_goals: "",
-    elements: [],          // [{ name, criteria }]
-    eval_considerations: "",
-  });
+  const [elementIdx, setElementIdx] = useState(() =>
+    (initialAssignments?.elements?.length > 0) ? initialAssignments.elements.length - 1 : null
+  );
+  const [assignments, setAssignments] = useState(() => ({
+    training_goals: initialAssignments?.training_goals || "",
+    elements: initialAssignments?.elements || [],
+    eval_considerations: initialAssignments?.eval_considerations || "",
+  }));
+  const [excludeInput, setExcludeInput] = useState("");
+  const [excludedNums, setExcludedNums] = useState(new Set());
   const textRef = useRef(null);
+
+  function parseExclude(str) {
+    const nums = new Set();
+    str.split(/[,，]/).forEach(part => {
+      const range = part.trim().split(/[~\-–]/);
+      if (range.length === 2) {
+        const a = parseInt(range[0]), b = parseInt(range[1]);
+        if (!isNaN(a) && !isNaN(b)) for (let i = a; i <= b; i++) nums.add(i);
+      } else {
+        const n = parseInt(part.trim());
+        if (!isNaN(n)) nums.add(n);
+      }
+    });
+    return nums;
+  }
+
+  function applyExclude() {
+    setExcludedNums(parseExclude(excludeInput));
+  }
 
   useEffect(() => {
     if (!file) return;
@@ -98,7 +121,18 @@ export default function PdfReviewModal({ file, onApply, onAutoParse, onClose }) 
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", background: "#1c1c2e", color: "#fff", flexShrink: 0 }}>
           <strong style={{ fontSize: 15 }}>PDF 뷰어 — 내용 선택 입력</strong>
           <span style={{ fontSize: 12, color: "#adb5bd" }}>{file?.name}</span>
+          {subjectId && (
+            <span style={{ fontSize: 11, color: "#74c0fc", background: "rgba(255,255,255,0.08)", padding: "2px 8px", borderRadius: 10 }}>
+              저장됨
+            </span>
+          )}
           <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+            {onReplacePdf && (
+              <button onClick={onReplacePdf}
+                style={{ padding: "5px 14px", fontSize: 12, background: "#c92a2a", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer" }}>
+                🗑 PDF 교체
+              </button>
+            )}
             {onAutoParse && (
               <button onClick={onAutoParse}
                 style={{ padding: "5px 14px", fontSize: 12, background: "#364fc7", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer" }}>
@@ -167,6 +201,30 @@ export default function PdfReviewModal({ file, onApply, onAutoParse, onClose }) 
                   <button onClick={() => setSelection("")} style={{ fontSize: 11, padding: "1px 6px", border: "1px solid #bbb", borderRadius: 3, cursor: "pointer", background: "#fff" }}>✕</button>
                 </div>
               )}
+              {/* 제외 페이지 설정 */}
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 11, color: "#555", whiteSpace: "nowrap" }}>제외 페이지:</span>
+                <input
+                  value={excludeInput}
+                  onChange={e => setExcludeInput(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && applyExclude()}
+                  placeholder="예: 1~12, 15, 20~22"
+                  style={{ fontSize: 12, padding: "3px 8px", border: "1px solid #ced4da", borderRadius: 4, width: 180 }}
+                />
+                <button onClick={applyExclude}
+                  style={{ fontSize: 11, padding: "3px 10px", background: "#495057", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>
+                  적용
+                </button>
+                {excludedNums.size > 0 && (
+                  <>
+                    <span style={{ fontSize: 11, color: "#e03131", fontWeight: 600 }}>{excludedNums.size}페이지 제외됨</span>
+                    <button onClick={() => { setExcludedNums(new Set()); setExcludeInput(""); }}
+                      style={{ fontSize: 11, padding: "2px 7px", border: "1px solid #bbb", borderRadius: 3, cursor: "pointer", background: "#fff", color: "#666" }}>
+                      초기화
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* 텍스트 스크롤 영역 */}
@@ -177,7 +235,7 @@ export default function PdfReviewModal({ file, onApply, onAutoParse, onClose }) 
               ) : pages.length === 0 ? (
                 <p style={{ color: "#e03131" }}>텍스트를 추출할 수 없습니다.</p>
               ) : (
-                pages.map(p => (
+                pages.filter(p => !excludedNums.has(p.num)).map(p => (
                   <div key={p.num} style={{ marginBottom: 24 }}>
                     <div style={{ fontSize: 10, color: "#bbb", borderBottom: "1px solid #f1f3f5", marginBottom: 8, paddingBottom: 2, textAlign: "center" }}>
                       — {p.num} 페이지 —
@@ -192,57 +250,74 @@ export default function PdfReviewModal({ file, onApply, onAutoParse, onClose }) 
 
         {/* ── 하단: 수집 현황 + 적용 ── */}
         <div style={{ borderTop: "2px solid #dee2e6", padding: "10px 16px", background: "#f8f9fa", flexShrink: 0 }}>
-          <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
 
-            {/* 훈련목표 */}
-            <div style={{ flex: 1, minWidth: 180 }}>
+          {/* 1행: 훈련목표 + 평가고려사항 */}
+          <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
+            <div style={{ flex: 1 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#2f9e44", marginBottom: 3, display: "flex", justifyContent: "space-between" }}>
                 훈련목표
                 {assignments.training_goals && <button onClick={() => clearField("training_goals")} style={{ fontSize: 10, color: "#999", background: "none", border: "none", cursor: "pointer" }}>초기화</button>}
               </div>
-              <div style={{ fontSize: 12, color: assignments.training_goals ? "#222" : "#aaa", maxHeight: 48, overflow: "hidden", background: assignments.training_goals ? "#ebfbee" : "transparent", borderRadius: 4, padding: assignments.training_goals ? "3px 6px" : 0 }}>
+              <div style={{ fontSize: 12, color: assignments.training_goals ? "#222" : "#aaa", maxHeight: 52, overflowY: "auto", background: assignments.training_goals ? "#ebfbee" : "transparent", borderRadius: 4, padding: assignments.training_goals ? "4px 8px" : 0, whiteSpace: "pre-wrap" }}>
                 {assignments.training_goals || "미설정"}
               </div>
             </div>
-
-            {/* 훈련요소 */}
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#1971c2", marginBottom: 3, display: "flex", justifyContent: "space-between" }}>
-                훈련요소 ({assignments.elements.length}개)
-                {assignments.elements.length > 0 && <button onClick={() => clearField("elements")} style={{ fontSize: 10, color: "#999", background: "none", border: "none", cursor: "pointer" }}>초기화</button>}
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                {assignments.elements.length === 0
-                  ? <span style={{ fontSize: 12, color: "#aaa" }}>미설정</span>
-                  : assignments.elements.map((el, i) => (
-                    <span key={i}
-                      onClick={() => { setElementIdx(i); setActiveTarget("criteria_add"); }}
-                      style={{ fontSize: 11, padding: "2px 8px", background: elementIdx === i ? "#1971c2" : "#e7f5ff", color: elementIdx === i ? "#fff" : "#1971c2", borderRadius: 20, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
-                      {el.name.slice(0, 16)}{el.criteria ? " ✓" : ""}
-                      <span onClick={e => { e.stopPropagation(); removeElement(i); }} style={{ opacity: 0.6, fontSize: 10 }}>×</span>
-                    </span>
-                  ))}
-              </div>
-            </div>
-
-            {/* 평가 고려사항 */}
-            <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ flex: 1 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#e67700", marginBottom: 3, display: "flex", justifyContent: "space-between" }}>
                 평가 고려사항
                 {assignments.eval_considerations && <button onClick={() => clearField("eval_considerations")} style={{ fontSize: 10, color: "#999", background: "none", border: "none", cursor: "pointer" }}>초기화</button>}
               </div>
-              <div style={{ fontSize: 12, color: assignments.eval_considerations ? "#222" : "#aaa", maxHeight: 48, overflow: "hidden", background: assignments.eval_considerations ? "#fff9db" : "transparent", borderRadius: 4, padding: assignments.eval_considerations ? "3px 6px" : 0 }}>
+              <div style={{ fontSize: 12, color: assignments.eval_considerations ? "#222" : "#aaa", maxHeight: 52, overflowY: "auto", background: assignments.eval_considerations ? "#fff9db" : "transparent", borderRadius: 4, padding: assignments.eval_considerations ? "4px 8px" : 0, whiteSpace: "pre-wrap" }}>
                 {assignments.eval_considerations || "미설정"}
               </div>
             </div>
+          </div>
 
-            {/* 적용 버튼 */}
-            <div style={{ alignSelf: "center", flexShrink: 0 }}>
-              <button onClick={() => onApply(assignments)} disabled={!canApply}
-                style={{ padding: "8px 24px", fontWeight: 700, fontSize: 14, background: canApply ? "#4263eb" : "#ced4da", color: "#fff", border: "none", borderRadius: 8, cursor: canApply ? "pointer" : "default" }}>
-                양식에 적용
-              </button>
+          {/* 2행: 훈련요소 > 수행내용 계층 목록 */}
+          <div style={{ borderTop: "1px solid #dee2e6", paddingTop: 8 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#1971c2", marginBottom: 5, display: "flex", justifyContent: "space-between" }}>
+              훈련요소 ({assignments.elements.length}개)
+              {assignments.elements.length > 0 && <button onClick={() => clearField("elements")} style={{ fontSize: 10, color: "#999", background: "none", border: "none", cursor: "pointer" }}>초기화</button>}
             </div>
+            {assignments.elements.length === 0 ? (
+              <span style={{ fontSize: 12, color: "#aaa" }}>미설정</span>
+            ) : (
+              <div style={{ maxHeight: 120, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+                {assignments.elements.map((el, i) => (
+                  <div key={i} style={{ borderLeft: `3px solid ${elementIdx === i ? "#1971c2" : "#a5d8ff"}`, paddingLeft: 8 }}>
+                    {/* 훈련요소명 행 */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span
+                        onClick={() => { setElementIdx(i); setActiveTarget("criteria_add"); }}
+                        style={{ fontSize: 12, fontWeight: 700, color: elementIdx === i ? "#1971c2" : "#1864ab", cursor: "pointer", flex: 1 }}>
+                        {i + 1}. {el.name}
+                      </span>
+                      <span onClick={() => removeElement(i)}
+                        style={{ fontSize: 11, color: "#aaa", cursor: "pointer", padding: "0 4px" }}>×</span>
+                    </div>
+                    {/* 수행내용 서브항목 */}
+                    <div style={{ marginTop: 2, paddingLeft: 12, fontSize: 11, color: el.criteria ? "#555" : "#bbb", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+                      {el.criteria
+                        ? el.criteria.split("\n").map((line, li) => (
+                            <div key={li} style={{ display: "flex", gap: 4 }}>
+                              <span style={{ color: "#7048e8", flexShrink: 0 }}>└</span>
+                              <span>{line}</span>
+                            </div>
+                          ))
+                        : <span style={{ fontStyle: "italic" }}>수행내용 없음</span>
+                      }
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <button onClick={() => onApply(assignments)} disabled={!canApply}
+              style={{ padding: "8px 28px", fontWeight: 700, fontSize: 14, background: canApply ? "#4263eb" : "#ced4da", color: "#fff", border: "none", borderRadius: 8, cursor: canApply ? "pointer" : "default" }}>
+              양식에 적용
+            </button>
           </div>
         </div>
 

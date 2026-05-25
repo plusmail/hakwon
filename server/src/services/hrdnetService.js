@@ -39,76 +39,140 @@ export function parseHrdnetText(rawText) {
   if (levelMatch) descParts.push(`훈련수준: Level ${levelMatch[1]}`);
   if (hoursMatch) descParts.push(`집체훈련시간: ${hoursMatch[1]}시간`);
 
-  /* Phase 1: 교과편성연계표 */
+  /* Phase 1: 교과편성연계표 — 두 번 순회로 교과목명 병합셀 위치 무관하게 처리 */
   const subjects = [];
   const seenCodes = new Set();
   const bracketedCodeRe = /\[(\d{10}_\d{2}v\d+)\]/;
   const unitRe = /^([\w가-힣()\/ +·&\-]+?)\s+([1-8])\s+(\d{1,4})(?:\s|$)/;
-  let inCurriculum = false, subjectType = "ncs_major", nonNcsCurrent = null;
+  let nonNcsCurrent = null;
 
+  // 교과목명 후보: 한글+공백·특수만, 2~40자, 헤더 아님
+  const isSubjName = (l) =>
+    /^[가-힣\s·&()\-\/]+$/.test(l) && l.length >= 2 && l.length <= 40 &&
+    !/^교과목$|^NCS\s*능력단위|^수준$|^편성시간|^훈련교|^소계|^합계|^총\s*훈련시간/.test(l) &&
+    !/^NCS\s*(전공|소양)교과$/.test(l) && !/^비\s*NCS/.test(l);
+
+  /* ── Step A: 교과편성연계표 섹션 줄 수집 ── */
+  const sect = []; // { l, sType, li }
+  let inCurr = false, sType = "ncs_major";
   for (let li = 0; li < lines.length; li++) {
-    const line = lines[li];
-    if (isPageMarker(line)) continue;
-    if (/^■\s*교과편성연계표/.test(line) || line === "■ 교과편성연계표") { inCurriculum = true; continue; }
-    if (/^■/.test(line) && !/교과편성연계표/.test(line)) inCurriculum = false;
-    if (!inCurriculum) continue;
+    const l = lines[li];
+    if (isPageMarker(l)) continue;
+    if (/^■\s*교과편성연계표/.test(l)) { inCurr = true; continue; }
+    if (/^■/.test(l) && !/교과편성연계표/.test(l)) { inCurr = false; continue; }
+    if (!inCurr) continue;
+    if (l === "NCS 소양교과") { sType = "ncs_liberal"; continue; }
+    if (l === "NCS 전공교과") { sType = "ncs_major"; continue; }
+    if (/^비\s*NCS\s*교과\s*\(이론\)/.test(l)) { sType = "non_ncs_theory"; continue; }
+    if (/^비\s*NCS\s*교과\s*\(실기\)/.test(l)) { sType = "non_ncs_practice"; continue; }
+    sect.push({ l, sType, li });
+  }
 
-    if (line === "NCS 소양교과")                      { subjectType = "ncs_liberal";      continue; }
-    if (line === "NCS 전공교과")                      { subjectType = "ncs_major";         continue; }
-    if (/^비\s*NCS\s*교과\s*\(이론\)/.test(line))   { subjectType = "non_ncs_theory";    continue; }
-    if (/^비\s*NCS\s*교과\s*\(실기\)/.test(line))   { subjectType = "non_ncs_practice";  continue; }
+  /* ── Step B: 코드 항목과 교과목명 후보 수집 ── */
+  const codeItems = []; // { ci, code, unitName, level, hours, sType, inlineName }
+  const nameCands = [];  // { ci, name }
 
-    const cm = bracketedCodeRe.exec(line);
-    if (cm && (subjectType === "ncs_liberal" || subjectType === "ncs_major")) {
+  for (let ci = 0; ci < sect.length; ci++) {
+    const { l, sType: st, li } = sect[ci];
+    const cm = bracketedCodeRe.exec(l);
+    if (cm && (st === "ncs_major" || st === "ncs_liberal")) {
       const code = cm[1];
       if (seenCodes.has(code)) continue;
       seenCodes.add(code);
-      const afterCode = line.slice(line.indexOf(cm[0]) + cm[0].length).trim();
-      const combined = afterCode + " " + (lines[li + 1] || "");
-      let row = unitRe.exec(afterCode) || unitRe.exec(combined);
-      if (!row) row = unitRe.exec(combined + " " + (lines[li + 2] || ""));
-      if (row) {
-        subjects.push({
-          round_num: subjects.length + 1, name: row[1].trim(),
-          is_ncs: true, ncs_unit_name: row[1].trim(), ncs_unit_code: code,
-          eval_method: "포트폴리오", ncs_level: parseInt(row[2]),
-          training_hours: parseInt(row[3]), sort_order: subjects.length,
-          subject_type: subjectType, teaching_method: "",
-          teaching_method_detail: "", eval_method_detail: "",
-        });
-      }
-      continue;
-    }
-
-    if (subjectType === "non_ncs_theory" || subjectType === "non_ncs_practice") {
-      if (/^교과목\s+단원|^시간\s+훈련교|^등록된\s+비NCS|^총\s+훈련시간/.test(line)) {
-        if (/^총\s+훈련시간/.test(line) && nonNcsCurrent) { subjects.push(nonNcsCurrent); nonNcsCurrent = null; }
+      // [코드] 앞 텍스트 → 인라인 교과목명
+      const inlineName = l.slice(0, l.indexOf(cm[0])).replace(/^\d+\s+/, "").trim();
+      const afterCode = l.slice(l.indexOf(cm[0]) + cm[0].length).trim();
+      const n1 = sect[ci + 1]?.l || "", n2 = sect[ci + 2]?.l || "";
+      let row = unitRe.exec(afterCode) || unitRe.exec(afterCode + " " + n1) || unitRe.exec(afterCode + " " + n1 + " " + n2);
+      if (!row) continue;
+      codeItems.push({ ci, code, unitName: row[1].trim(), level: parseInt(row[2]), hours: parseInt(row[3]), sType: st, inlineName: isSubjName(inlineName) ? inlineName : null });
+    } else if (isSubjName(l)) {
+      nameCands.push({ ci, name: l.trim() });
+    } else if (st === "non_ncs_theory" || st === "non_ncs_practice") {
+      // 비NCS 처리 (기존 로직 유지)
+      if (/^교과목\s+단원|^시간\s+훈련교|^등록된\s+비NCS|^총\s+훈련시간/.test(l)) {
+        if (/^총\s+훈련시간/.test(l) && nonNcsCurrent) { subjects.push(nonNcsCurrent); nonNcsCurrent = null; }
         continue;
       }
-      if (/^\d+\.\s/.test(line) || /\[\d+\]/.test(line)) continue;
-      if (/^[가-힣]+교과$/.test(line)) continue;
-      if (/^\d{1,3}$/.test(line) && nonNcsCurrent) {
-        nonNcsCurrent.training_hours = parseInt(line);
-        subjects.push(nonNcsCurrent); nonNcsCurrent = null; continue;
-      }
-      if (/^[가-힣\s]+$/.test(line) && line.length >= 2) {
+      if (/^\d+\.\s/.test(l) || /\[\d+\]/.test(l) || /^[가-힣]+교과$/.test(l)) continue;
+      if (/^\d{1,3}$/.test(l) && nonNcsCurrent) { nonNcsCurrent.training_hours = parseInt(l); subjects.push(nonNcsCurrent); nonNcsCurrent = null; continue; }
+      if (/^[가-힣\s]+$/.test(l) && l.length >= 2) {
         if (nonNcsCurrent) subjects.push(nonNcsCurrent);
-        nonNcsCurrent = {
-          round_num: 0, name: line.trim(), is_ncs: false,
-          ncs_unit_name: line.trim(), ncs_unit_code: "",
-          eval_method: "포트폴리오", ncs_level: 0, training_hours: 0,
-          sort_order: 0, subject_type: subjectType,
-          teaching_method: "", teaching_method_detail: "", eval_method_detail: "",
-        };
+        nonNcsCurrent = { round_num: 0, name: l.trim(), is_ncs: false, ncs_unit_name: l.trim(), ncs_unit_code: "", eval_method: "", ncs_level: 0, training_hours: 0, sort_order: 0, subject_type: st, teaching_method: "", teaching_method_detail: "", eval_method_detail: "", ncs_units: [] };
       }
     }
   }
   if (nonNcsCurrent) subjects.push(nonNcsCurrent);
+
+  /* ── Step C: 각 코드 항목에 교과목명 배정 ──
+     우선순위:
+     ① 인라인 이름(같은 줄 앞 텍스트)
+     ② 직전 nameCand(8항목 내)
+     ②b 직전 코드 항목과 인접(4항목 내)하면 교과목명 계승 — inline 병합셀 구조 처리
+     ③ 직후 nameCand(15항목 내, 다음 코드 전)
+     ④ fallback: unitName */
+  const subjectGroupMap = new Map();
+  const assignedNames = [];
+
+  for (let k = 0; k < codeItems.length; k++) {
+    const item = codeItems[k];
+
+    let subjectName = item.inlineName;
+
+    if (!subjectName) {
+      // ② 직전 nameCand (가장 가까운 것, 8항목 내)
+      for (let n = nameCands.length - 1; n >= 0; n--) {
+        if (nameCands[n].ci < item.ci && item.ci - nameCands[n].ci <= 8) {
+          subjectName = nameCands[n].name; break;
+        }
+        if (nameCands[n].ci < item.ci) break;
+      }
+    }
+
+    // ②b 직전 코드 항목과 인접하면 교과목명 계승 (inline 병합셀: 이름이 첫 코드 줄에만 나오는 구조)
+    if (!subjectName && k > 0 && item.ci - codeItems[k - 1].ci <= 4) {
+      subjectName = assignedNames[k - 1];
+    }
+
+    if (!subjectName) {
+      // ③ 직후 nameCand (15항목 내, 다음 코드 항목 이전)
+      const nextCodeCi = k + 1 < codeItems.length ? codeItems[k + 1].ci : Infinity;
+      for (const nc of nameCands) {
+        if (nc.ci > item.ci && nc.ci < Math.min(item.ci + 15, nextCodeCi)) {
+          subjectName = nc.name; break;
+        }
+      }
+    }
+
+    if (!subjectName) subjectName = item.unitName; // 최후 fallback
+    assignedNames.push(subjectName);
+
+    if (!subjectGroupMap.has(subjectName)) {
+      const s = {
+        round_num: subjects.length + 1, name: subjectName, is_ncs: true,
+        ncs_unit_name: item.unitName, ncs_unit_code: item.code,
+        eval_method: "", ncs_level: item.level, training_hours: item.hours,
+        sort_order: subjects.length, subject_type: item.sType,
+        teaching_method: "", teaching_method_detail: "", eval_method_detail: "",
+        ncs_units: [],
+      };
+      subjectGroupMap.set(subjectName, s);
+      subjects.push(s);
+    }
+    const s = subjectGroupMap.get(subjectName);
+    s.ncs_units.push({ ncs_unit_name: item.unitName, ncs_unit_code: item.code, ncs_level: item.level, training_hours: item.hours, eval_method: "", sort_order: s.ncs_units.length });
+  }
+
+  // 다중 능력단위 교과목: training_hours = 합산
+  for (const s of subjects) {
+    if (s.ncs_units?.length > 1)
+      s.training_hours = s.ncs_units.reduce((acc, u) => acc + (u.training_hours || 0), 0);
+  }
   subjects.forEach((s, i) => { s.round_num = i + 1; s.sort_order = i; });
 
   /* Phase 2: 교수학습방법 매핑 */
   {
-    const evalMethodRe = /(문제해결시나리오|포트폴리오|지필평가|작업장\s*평가|구술평가|관찰평가)\s*$/;
+    const evalMethodRe = /(포트폴리오|문제해결시나리오|서술형시험|사례연구|평가자\s*질문|평가자\s*체크리스트|피평가자\s*체크리스트|일지\/저널|역할연기|구두발표|작업장\s*평가|작업장평가|지필평가|구술평가|관찰평가)\s*$/;
     const teachingKwRe = /(혼합형|단독강의|현장훈련\S*)/;
     const teachMap = {};
 
@@ -124,7 +188,7 @@ export function parseHrdnetText(rawText) {
       if (!evalMethodRe.test(line)) continue;
       const evalM = evalMethodRe.exec(line);
       const evalDetail = evalM[1];
-      const evalMethod = evalDetail === "문제해결시나리오" ? "포트폴리오" : evalDetail;
+      const evalMethod = evalDetail.replace(/\s+/g, "").replace("작업장평가", "작업장평가");
       let rest = line
         .replace(/^NCS\s+(전공|소양)교과\s+/, "")
         .replace(/^비\s*NCS\s*교과\([^)]*\)\s+/, "");
@@ -140,10 +204,30 @@ export function parseHrdnetText(rawText) {
 
     const teachMapNoSp = Object.fromEntries(Object.entries(teachMap).map(([k, v]) => [k.replace(/\s+/g, ""), v]));
     for (const sub of subjects) {
-      const key = sub.name || sub.ncs_unit_name;
-      const tm = teachMap[key] || teachMapNoSp[key.replace(/\s+/g, "")];
-      if (!tm) continue;
-      Object.assign(sub, { teaching_method: tm.teaching_method, teaching_method_detail: tm.teaching_method_detail, eval_method: tm.eval_method, eval_method_detail: tm.eval_method_detail });
+      // 다중 능력단위: 각 unit에 개별 매핑
+      if (sub.ncs_units?.length) {
+        for (const unit of sub.ncs_units) {
+          const key = unit.ncs_unit_name;
+          const tm = teachMap[key] || teachMapNoSp[key.replace(/\s+/g, "")];
+          if (tm) {
+            unit.eval_method = tm.eval_method || "";
+          }
+        }
+        // 교과목 대표값 = 첫 번째 능력단위 기준
+        const first = sub.ncs_units[0];
+        const tmFirst = teachMap[first.ncs_unit_name] || teachMapNoSp[first.ncs_unit_name.replace(/\s+/g, "")];
+        if (tmFirst) {
+          sub.teaching_method = tmFirst.teaching_method;
+          sub.teaching_method_detail = tmFirst.teaching_method_detail;
+          sub.eval_method = tmFirst.eval_method;
+          sub.eval_method_detail = tmFirst.eval_method_detail;
+        }
+      } else {
+        const key = sub.name || sub.ncs_unit_name;
+        const tm = teachMap[key] || teachMapNoSp[key.replace(/\s+/g, "")];
+        if (!tm) continue;
+        Object.assign(sub, { teaching_method: tm.teaching_method, teaching_method_detail: tm.teaching_method_detail, eval_method: tm.eval_method, eval_method_detail: tm.eval_method_detail });
+      }
     }
   }
 

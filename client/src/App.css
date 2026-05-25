@@ -161,6 +161,8 @@ header p {
 
 .panel.no-padding {
   padding: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .form-grid {
@@ -1184,6 +1186,21 @@ tbody tr {
   transition: background 0.15s;
 }
 .btn-hrdnet-pdf:hover { background: #15562f; }
+
+.btn-xlsx-upload {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  background: #2563eb;
+  color: #fff;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  transition: background 0.15s;
+}
+.btn-xlsx-upload:hover { background: #1d4ed8; }
 
 .hrdnet-overlay {
   position: fixed;

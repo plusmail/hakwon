@@ -1,71 +1,214 @@
-.eval-overview-wrapper { padding: 0; }
+/* ─── Wrapper: 좌우 2단 레이아웃 ─── */
+.eval-overview-wrapper {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 600px;
+  overflow: hidden;
+}
 
-/* ─── Selector ─── */
-.eval-selector {
+/* ─── Left Sidebar ─── */
+.eval-sidebar {
+  width: 220px;
+  min-width: 180px;
+  max-width: 260px;
+  flex-shrink: 0;
+  background: #f8f9fa;
+  border-right: 1px solid #dee2e6;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px;
-  background: #f8f9fa;
-  border-bottom: 1px solid #dee2e6;
+  overflow-y: auto;
+  padding: 10px 8px;
+  gap: 2px;
 }
 
-.eval-row {
+.eval-sidebar-section {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6c757d;
+  padding: 6px 4px 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.eval-sidebar-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.eval-row label {
-  font-weight: 700;
-  font-size: 13px;
-  white-space: nowrap;
-  min-width: 32px;
-}
-
-.eval-round-btns {
-  display: flex;
-  flex-wrap: wrap;
   gap: 5px;
-  flex: 1;
-}
-
-.eval-round-btns button {
-  padding: 3px 9px;
+  padding: 5px 8px;
   font-size: 12px;
-  border: 1px solid #adb5bd;
-  background: white;
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
   cursor: pointer;
+  text-align: left;
+  width: 100%;
+  line-height: 1.4;
+  color: #343a40;
 }
 
-.eval-round-btns button.active {
+.eval-sidebar-item:hover {
+  background: #e9ecef;
+}
+
+.eval-sidebar-item.active {
   background: #c05820;
   color: white;
   border-color: #a04010;
   font-weight: 700;
 }
 
-.eval-selector select {
-  padding: 4px 8px;
-  border: 1px solid #adb5bd;
-  border-radius: 4px;
-  font-size: 13px;
+.eval-sidebar-item.active-parent {
+  background: #fff3cd;
+  border-color: #c05820;
+  color: #7a3010;
+  font-weight: 600;
 }
 
-.print-btn {
-  padding: 5px 12px;
-  background: #343a40;
+.eval-sidebar-unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 22px;
+  font-size: 11.5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  line-height: 1.4;
+  color: #495057;
+}
+
+.eval-sidebar-unit:hover { background: #e9ecef; }
+
+.eval-sidebar-unit.active {
+  background: #c05820;
   color: white;
+  font-weight: 600;
+}
+
+.eval-sidebar-badge {
+  font-size: 10px;
+  background: #e9ecef;
+  border-radius: 8px;
+  padding: 0 5px;
+  color: #495057;
+  flex-shrink: 0;
+}
+
+.eval-sidebar-unit.active .eval-sidebar-badge {
+  background: rgba(255,255,255,0.3);
+  color: white;
+}
+
+.eval-sidebar-divider {
   border: none;
+  border-top: 1px solid #dee2e6;
+  margin: 6px 0;
+}
+
+.eval-sidebar-btn {
+  padding: 5px 8px;
+  font-size: 11.5px;
+  border: 1px solid #adb5bd;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 13px;
+  background: white;
+  color: #343a40;
+  text-align: left;
+  width: 100%;
+}
+
+.eval-sidebar-btn:hover { background: #e9ecef; }
+
+/* ─── Right Main Area ─── */
+.eval-main-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ─── Top Bar (탭 + 버튼) ─── */
+.eval-topbar {
+  background: #f8f9fa;
+  border-bottom: 1px solid #dee2e6;
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eval-topbar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.eval-topbar-row label {
+  font-weight: 700;
+  font-size: 12px;
   white-space: nowrap;
 }
 
-/* ─── Sheet Wrapper ─── */
+.eval-tab-btns {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.eval-tab-btns button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border: 1px solid #adb5bd;
+  background: white;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.eval-tab-btns button.active {
+  background: #c05820;
+  color: white;
+  border-color: #a04010;
+  font-weight: 700;
+}
+
+.eval-topbar-unit-info {
+  font-size: 12px;
+  color: #495057;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.eval-topbar-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.eval-save-msg {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 0;
+}
+
+/* ─── Content scroll area ─── */
+.eval-content-area {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* ─── Sheet ─── */
 .eval-sheet {
   padding: 20px 30px;
   font-family: 'Malgun Gothic', '맑은 고딕', Arial, sans-serif;
@@ -133,13 +276,8 @@
 .eval-pre { white-space: pre-wrap; line-height: 1.6; }
 .eval-pre-line { white-space: pre-wrap; line-height: 1.6; }
 
-/* Overview */
 .overview-table .eval-label { width: 100px; }
-
-/* Performance table */
 .perf-table .col-element { width: 180px; }
-
-/* Area table */
 .area-table th, .area-table td { text-align: center; font-size: 11px; }
 .area-table .col-element { text-align: center; width: 160px; }
 .center-th { background: #e8c8a0 !important; }
@@ -150,29 +288,23 @@
 .totals-row td { background: #e8e8e8; }
 .total-score-row td { background: #f0f0f0; }
 
-/* QDev */
 .qdev-table td { vertical-align: middle; }
 .qdev-label { width: 90px; }
 
-/* Area check */
 .eval-area-check-table { width: auto; border: none; }
 .eval-area-check-table td { border: 1px solid #555; padding: 4px 16px; background: white; }
 
-/* Section 5 */
 .student-score-col { background: #fff7e0 !important; }
 .student-score { background: #fffbf0; font-weight: 700; }
 
-/* Section 6 */
 .attach-note-cell { height: 200px; vertical-align: middle; text-align: center; }
 .attach-note { font-size: 16px; color: #666; font-style: italic; }
 
 .inner-table { border: none; margin: 0; }
 .inner-table td { border: none; border-bottom: 1px solid #ccc; }
 
-/* Grade sheet */
 .grade-sheet-table th, .grade-sheet-table td { font-size: 11px; }
 
-/* Comprehensive */
 .comprehensive-sheet { max-width: 100%; }
 
 .comp-header {
@@ -286,6 +418,10 @@
 /* ─── Print ─── */
 @media print {
   .no-print { display: none !important; }
+  .eval-sidebar { display: none !important; }
+  .eval-main-area { overflow: visible; }
+  .eval-content-area { overflow: visible; }
+  .eval-topbar { display: none !important; }
 
   .eval-sheet { padding: 8px 12px; max-width: 100%; }
   .eval-page { margin-bottom: 0; }

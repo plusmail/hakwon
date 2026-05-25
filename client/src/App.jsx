@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import * as XLSX from "xlsx";
 import "./App.css";
 import EvalOverview from "./EvalOverview";
 import SubjectManager from "./SubjectManager";
@@ -64,6 +65,8 @@ function App() {
   const [viewingId, setViewingId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [xlsxUploading, setXlsxUploading] = useState(false);
+  const xlsxInputRef = useRef(null);
   const [statusDraft, setStatusDraft] = useState(null);
   const [scores, setScores] = useState({});
   const [editingCell, setEditingCell] = useState(null);
@@ -435,6 +438,108 @@ function App() {
     }
   }
 
+  function parseXlsxBirthYear(raw) {
+    if (!raw) return 1990;
+    const s = String(raw).replace(/\D/g, "");
+    if (s.length < 6) return 1990;
+    const yy = parseInt(s.slice(0, 2), 10);
+    return yy <= 29 ? 2000 + yy : 1900 + yy;
+  }
+
+  function mapTrainingStatus(raw) {
+    if (!raw) return "훈련중";
+    if (raw.includes("중도탈락")) return "중도탈락";
+    if (raw.includes("정상수료") || raw.includes("수료")) return "정상수료";
+    return "훈련중";
+  }
+
+  function mapEducationLevel(raw) {
+    if (!raw) return "highschool";
+    if (raw.includes("대학원")) return "graduate";
+    if (raw.includes("대학교") || raw.includes("대학") || raw.includes("학점은행")) return "university";
+    if (raw.includes("고등학교") || raw.includes("고등")) return "highschool";
+    return "highschool";
+  }
+
+  async function handleXlsxUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!selectedCourse) { alert("먼저 훈련과정을 선택하세요."); return; }
+
+    setXlsxUploading(true);
+    setMessage("");
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+
+      if (rows.length < 2) { alert("데이터가 없습니다."); return; }
+
+      // 헤더 행에서 컬럼 인덱스 탐색
+      const header = rows[0].map(h => String(h).trim());
+      const ci = (keywords) => {
+        for (const kw of keywords) {
+          const idx = header.findIndex(h => h.includes(kw));
+          if (idx >= 0) return idx;
+        }
+        return -1;
+      };
+      const iName   = ci(["이름", "성명"]);
+      const iBirth  = ci(["생년월일", "생년"]);
+      const iPhone  = ci(["전화", "연락처", "핸드폰"]);
+      const iSchool = ci(["학교", "최종학교"]);
+      const iMajor  = ci(["전공", "학과", "계열"]);
+      const iStatus = ci(["교육상태", "훈련상태", "상태", "수료"]);
+
+      const results = { ok: 0, skip: 0, errors: [] };
+      for (let r = 1; r < rows.length; r++) {
+        const row = rows[r];
+        const name = iName >= 0 ? String(row[iName] ?? "").trim() : "";
+        if (!name) continue;
+
+        const birthYear = iBirth >= 0 ? parseXlsxBirthYear(row[iBirth]) : 1990;
+        const phone     = iPhone >= 0 ? String(row[iPhone] ?? "").trim() : "";
+        const schoolRaw = iSchool >= 0 ? String(row[iSchool] ?? "").trim() : "";
+        const major     = iMajor >= 0 ? String(row[iMajor] ?? "").trim() : "";
+        const statusRaw = iStatus >= 0 ? String(row[iStatus] ?? "").trim() : "";
+
+        const payload = {
+          ...initialForm,
+          name,
+          birthYear,
+          phone,
+          schoolName: schoolRaw,
+          major,
+          trainingStatus: mapTrainingStatus(statusRaw),
+          educationLevel: mapEducationLevel(schoolRaw),
+          course_id: selectedCourse.id,
+        };
+
+        try {
+          await api.post("/trainees", payload);
+          results.ok++;
+        } catch (err) {
+          results.errors.push(`${name}: ${err.response?.data?.message ?? err.message}`);
+          results.skip++;
+        }
+      }
+
+      fetchTrainees();
+      let msg = `엑셀 업로드 완료: ${results.ok}명 등록`;
+      if (results.skip > 0) msg += `, ${results.skip}명 실패`;
+      setMessage(msg);
+      if (results.errors.length > 0) {
+        console.warn("업로드 오류:", results.errors);
+      }
+    } catch (err) {
+      setMessage("엑셀 파일 읽기에 실패했습니다: " + err.message);
+    } finally {
+      setXlsxUploading(false);
+    }
+  }
+
   async function handleDelete(id) {
     const ok = window.confirm("정말 삭제하시겠습니까?");
     if (!ok) return;
@@ -629,6 +734,16 @@ function App() {
               <div className="hrdnet-modal" onClick={e => e.stopPropagation()}>
                 <h3>HRD-Net PDF 파싱 결과</h3>
                 <p className="hrdnet-hint">아래 내용으로 과정이 생성됩니다. 확인 후 적용하세요.</p>
+                {hrdnetPreview._debug_curriculum_lines?.length > 0 && (
+                  <details style={{ marginBottom: 8 }}>
+                    <summary style={{ fontSize: 12, color: "#868e96", cursor: "pointer" }}>
+                      📋 교과편성연계표 원문 라인 보기 ({hrdnetPreview._debug_curriculum_lines.length}줄)
+                    </summary>
+                    <pre style={{ fontSize: 11, background: "#f8f9fa", padding: "8px 12px", borderRadius: 4, maxHeight: 200, overflowY: "auto", color: "#495057", marginTop: 4 }}>
+                      {hrdnetPreview._debug_curriculum_lines.join("\n")}
+                    </pre>
+                  </details>
+                )}
 
                 <section>
                   <h4>과정 정보</h4>
@@ -657,19 +772,43 @@ function App() {
                   </h4>
                   <div className="hrdnet-list">
                     {hrdnetPreview.subjects.map((s, i) => (
-                      <div key={i} className="hrdnet-item">
-                        <span className={`subject-type-badge badge-${s.subject_type || "ncs_major"}`}>
-                          {{ ncs_major: "전공", ncs_liberal: "소양", non_ncs_theory: "비NCS이론", non_ncs_practice: "비NCS실기" }[s.subject_type] || "전공"}
-                        </span>
-                        {s.ncs_unit_code && <span className="hrdnet-item-code">{s.ncs_unit_code}</span>}
-                        <span className="hrdnet-item-name">{s.name}</span>
-                        <span className="hrdnet-item-meta">
-                          {s.ncs_level > 0 && `수준${s.ncs_level} / `}{s.training_hours > 0 && `${s.training_hours}h / `}{s.eval_method}
-                          {s.teaching_method && ` | ${s.teaching_method}`}
-                        </span>
-                        <button className="hrdnet-remove" onClick={() =>
-                          setHrdnetPreview(p => ({ ...p, subjects: p.subjects.filter((_, j) => j !== i) }))
-                        }>×</button>
+                      <div key={i} className="hrdnet-item" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+                          <span className={`subject-type-badge badge-${s.subject_type || "ncs_major"}`}>
+                            {{ ncs_major: "전공", ncs_liberal: "소양", non_ncs_theory: "비NCS이론", non_ncs_practice: "비NCS실기" }[s.subject_type] || "전공"}
+                          </span>
+                          <span className="hrdnet-item-name" style={{ fontWeight: 700 }}>{s.name}</span>
+                          <span className="hrdnet-item-meta">
+                            {s.training_hours > 0 && `총 ${s.training_hours}h`}
+                            {s.teaching_method && ` | ${s.teaching_method}`}
+                          </span>
+                          <button className="hrdnet-remove" style={{ marginLeft: "auto" }} onClick={() =>
+                            setHrdnetPreview(p => ({ ...p, subjects: p.subjects.filter((_, j) => j !== i) }))
+                          }>×</button>
+                        </div>
+                        {/* 능력단위 서브 목록 */}
+                        {s.ncs_units?.length > 0 ? (
+                          <div style={{ paddingLeft: 16, display: "flex", flexDirection: "column", gap: 2 }}>
+                            {s.ncs_units.map((u, ui) => (
+                              <div key={ui} style={{ display: "flex", gap: 8, fontSize: 12, color: "#495057" }}>
+                                <span style={{ color: "#adb5bd" }}>{ui + 1}.</span>
+                                <span style={{ fontFamily: "monospace", color: "#868e96", fontSize: 11 }}>[{u.ncs_unit_code}]</span>
+                                <span>{u.ncs_unit_name}</span>
+                                <span style={{ color: "#1971c2" }}>수준{u.ncs_level}</span>
+                                <span>{u.training_hours}h</span>
+                                {u.eval_method && <span style={{ color: "#7048e8" }}>{u.eval_method}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        ) : s.ncs_unit_code ? (
+                          <div style={{ paddingLeft: 16, fontSize: 12, color: "#495057" }}>
+                            <span style={{ fontFamily: "monospace", color: "#868e96" }}>[{s.ncs_unit_code}]</span>
+                            {" "}{s.ncs_unit_name}
+                            {s.ncs_level > 0 && ` 수준${s.ncs_level}`}
+                            {s.training_hours > 0 && ` ${s.training_hours}h`}
+                            {s.eval_method && ` ${s.eval_method}`}
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -872,7 +1011,20 @@ function App() {
 
       {activeMenu === "form" && (
       <section className="panel">
-        <h2>{editingId ? "훈련생 정보 수정" : "훈련생 정보 등록"}</h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>{editingId ? "훈련생 정보 수정" : "훈련생 정보 등록"}</h2>
+          <label className="btn-xlsx-upload" title="엑셀 파일로 훈련생 일괄 등록 (헤더: 이름, 생년월일, 전화, 학교, 전공, 교육상태)">
+            {xlsxUploading ? "업로드 중..." : "엑셀 업로드"}
+            <input
+              ref={xlsxInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              hidden
+              onChange={handleXlsxUpload}
+              disabled={xlsxUploading}
+            />
+          </label>
+        </div>
         <form className="form-grid" onSubmit={handleSubmit}>
           <label>
             훈련생명
