@@ -1085,6 +1085,37 @@ tbody tr {
   .fe-retest-form { grid-template-columns: 1fr 1fr; }
 }
 
+/* ─── 평가문항 카드 (form4 / form5) ─── */
+.fe-q-card {
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.fe-q-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #dbeafe;
+  border-bottom: 1px solid #bfdbfe;
+}
+.fe-q-num {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e40af;
+}
+.fe-q-card-body {
+  background: white;
+}
+/* RichEditor 안쪽 테두리 제거 */
+.fe-q-card-body .re-wrap {
+  border: none;
+  border-radius: 0;
+}
+
 /* 평가결과 보고서 */
 .report-wrap { padding: 20px; }
 .report-title { margin: 0 0 20px; font-size: 20px; }

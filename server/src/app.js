@@ -18,6 +18,7 @@ import ncsRoutes from "./routes/ncsRoutes.js";
 import hrdnetRoutes from "./routes/hrdnetRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
+import examRoutes from "./routes/examRoutes.js";
 
 const app = express();
 
@@ -41,6 +42,7 @@ app.use("/api", ncsRoutes);
 app.use("/api", hrdnetRoutes);
 app.use("/api", chatRoutes);
 app.use("/api", uploadRoutes);
+app.use("/api", examRoutes);
 
 /* 전역 에러 핸들러 */
 app.use((err, req, res, _next) => {

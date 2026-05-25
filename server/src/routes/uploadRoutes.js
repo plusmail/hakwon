@@ -26,9 +26,24 @@ const imgUpload = multer({
   },
 });
 
+const anyStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, IMAGES_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || "";
+    const base = path.basename(file.originalname, ext).slice(0, 40).replace(/[^a-zA-Z0-9가-힣._-]/g, "_");
+    cb(null, `att_${Date.now()}_${base}${ext}`);
+  },
+});
+const anyUpload = multer({ storage: anyStorage, limits: { fileSize: 20 * 1024 * 1024 } });
+
 const router = Router();
 
 router.post("/upload-image", imgUpload.single("image"), (req, res) => {
+  if (!req.file) return res.status(400).json({ message: "파일이 없습니다." });
+  res.json({ url: `/uploads/images/${req.file.filename}` });
+});
+
+router.post("/upload-file", anyUpload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ message: "파일이 없습니다." });
   res.json({ url: `/uploads/images/${req.file.filename}` });
 });

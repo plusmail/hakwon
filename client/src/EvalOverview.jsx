@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import "./EvalOverview.css";
 import { NCS_EVAL_METHODS } from "./SubjectManager.jsx";
@@ -25,6 +25,7 @@ const PAGE_OPTIONS = [
   { id: "p8",   label: "8. 훈련 성적표" },
   { id: "p9",   label: "9. 과제 채점표" },
   { id: "p10",  label: "종합성적표" },
+  { id: "exam", label: "📝 답안 채점" },
 ];
 
 const EDITABLE_PAGES = ["p1_4", "p5", "p6"];
@@ -79,6 +80,11 @@ function buildData(subject, f1, f2, f3, f4, f5c, f5i, f6) {
       time_hours:        `${subject.eval_hours || 2}시간`,
       score:             subject.max_score || 100,
       questions:         f4?.content || "별도첨부",
+      q_items:           (f5i||[]).map(q => ({
+        text:     q.question_text,
+        criteria: q.criteria_range || "",
+        score:    q.max_score || 0,
+      })),
     },
     scoring_criteria: {
       score:             subject.max_score || 100,
@@ -210,13 +216,15 @@ export default function EvalOverview({ courseId, onEditSubject }) {
 
   function startEditing() {
     if (!rawForms) return;
+    const f5i = rawForms.f5i.map(r => ({ ...r }));
+    const artifact = f5i.reduce((s, q) => s + (Number(q.max_score) || 0), 0);
     setDraft({
       f1:  { ...rawForms.f1 },
       f2:  rawForms.f2.map(r => ({ ...r })),
       f3:  rawForms.f3.map(r => ({ ...r })),
       f4:  { ...rawForms.f4 },
-      f5c: { ...rawForms.f5c },
-      f5i: rawForms.f5i.map(r => ({ ...r })),
+      f5c: { ...rawForms.f5c, max_artifact: artifact },
+      f5i,
       f6:  { ...rawForms.f6 },
     });
     setIsEditing(true);
@@ -430,6 +438,7 @@ export default function EvalOverview({ courseId, onEditSubject }) {
               {activePage === "p8"   && <Page8 data={data} trainees={trainees} scores={scores} />}
               {activePage === "p9"   && <Page9 data={data} trainees={trainees} scores={scores} selectedTraineeId={selectedTrainee} />}
               {activePage === "p10"  && <Page10 subjects={subjects} trainees={trainees} scores={scores} />}
+              {activePage === "exam" && <ExamGrading subjectId={selectedSubjectId} ncsUnitId={selectedNcsUnitId} />}
             </>
           )}
         </div>
@@ -492,8 +501,96 @@ function HeaderBlock({ data, showExamInfo, examinee }) {
   );
 }
 
+/* ══════════════════════ F4 파일 헬퍼 ══════════════════════ */
+function parseF4Content(raw) {
+  if (!raw || raw === "별도첨부") return { mode: "attach", text: "별도첨부", urls: [] };
+  try {
+    const p = JSON.parse(raw);
+    if (p.type === "attach") return { mode: "attach", text: "별도첨부", urls: p.urls || [] };
+  } catch {}
+  return { mode: "text", text: raw, urls: [] };
+}
+function serializeF4(mode, text, urls) {
+  if (mode === "text") return text || "별도첨부";
+  return urls.length > 0 ? JSON.stringify({ type: "attach", urls }) : "별도첨부";
+}
+function fileIcon(url) {
+  if (/\.(jpg|jpeg|png|gif|webp|svg|bmp)$/i.test(url)) return "🖼";
+  if (/\.pdf$/i.test(url)) return "📄";
+  if (/\.(doc|docx)$/i.test(url)) return "📝";
+  return "📎";
+}
+function fileName(url) { return decodeURIComponent(url.split("/").pop()); }
+
+async function uploadAttachment(file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch("http://localhost:4000/api/upload-file", { method: "POST", body: fd });
+  if (!res.ok) throw new Error("업로드 실패");
+  const { url } = await res.json();
+  return `http://localhost:4000${url}`;
+}
+
+/* 파일 프리뷰 모달 */
+function FilePreviewModal({ url, onClose }) {
+  const isImage = /\.(jpg|jpeg|png|gif|webp|svg|bmp)$/i.test(url);
+  const isPdf   = /\.pdf$/i.test(url);
+  const name    = fileName(url);
+  return (
+    <div className="fp-overlay" onClick={onClose}>
+      <div className="fp-modal" onClick={e => e.stopPropagation()}>
+        <div className="fp-header">
+          <span className="fp-name">{name}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <a href={url} target="_blank" rel="noreferrer" className="fp-dl-btn" onClick={e => e.stopPropagation()}>↓ 다운로드</a>
+            <button className="fp-close" onClick={onClose}>✕</button>
+          </div>
+        </div>
+        <div className="fp-body">
+          {isImage && <img src={url} alt={name} className="fp-img" />}
+          {isPdf   && <iframe src={url} title={name} className="fp-iframe" />}
+          {!isImage && !isPdf && (
+            <div style={{ padding: 40, textAlign: "center", color: "#64748b" }}>
+              <div style={{ fontSize: 48 }}>{fileIcon(url)}</div>
+              <p style={{ marginTop: 12 }}>{name}</p>
+              <p style={{ fontSize: 12 }}>미리보기를 지원하지 않는 파일입니다.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ══════════════════════ PAGES 1~4 ══════════════════════ */
 function Pages1to4({ data, isEditing, draft, setDraft }) {
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [uploading, setUploading]   = useState(false);
+  const fileRef = useRef(null);
+
+  const f4Raw    = isEditing ? draft.f4.content : data.question_dev.questions;
+  const f4Parsed = parseF4Content(f4Raw);
+  const qItems   = data.question_dev.q_items || [];
+
+  async function handleFileAttach(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    setUploading(true);
+    try {
+      const newUrls = await Promise.all(files.map(uploadAttachment));
+      const merged = [...f4Parsed.urls, ...newUrls];
+      setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("attach", "", merged) } }));
+    } catch (err) {
+      alert("파일 업로드 실패: " + err.message);
+    } finally { setUploading(false); }
+  }
+
+  function removeAttachment(idx) {
+    const urls = f4Parsed.urls.filter((_, i) => i !== idx);
+    setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("attach", "", urls) } }));
+  }
+
   function f1Set(key, val) {
     setDraft(p => ({ ...p, f1: { ...p.f1, [key]: val } }));
   }
@@ -730,19 +827,79 @@ function Pages1to4({ data, isEditing, draft, setDraft }) {
               <td className="eval-content center"><strong>{data.question_dev.score}</strong></td>
             </tr>
             <tr>
-              <td className="eval-label qdev-label" style={{ height: 200, verticalAlign: "top", paddingTop: 8 }}>평가문항</td>
-              <td colSpan="5" className="eval-content eval-pre" style={{ verticalAlign: "top" }}>
-                {isEditing
-                  ? <textarea className="eo-edit-ta" rows={10} style={{ minHeight: 180 }} value={draft.f4.content} onChange={e => setDraft(p => ({ ...p, f4: { ...p.f4, content: e.target.value } }))} />
-                  : (data.question_dev.questions === "별도첨부"
-                    ? <span className="attach-note">별도첨부</span>
-                    : data.question_dev.questions)
-                }
+              <td className="eval-label qdev-label" style={{ verticalAlign: "top", paddingTop: 8 }}>평가문항</td>
+              <td colSpan="5" className="eval-content" style={{ verticalAlign: "top", padding: "8px 10px" }}>
+
+                {/* ── Page 5 문항 자동 표시 ── */}
+                {qItems.length > 0 ? (
+                  <div>
+                    {isEditing && (
+                      <div className="q4-notice">※ 5.평가기준 개발 탭에서 입력한 문항이 자동 표시됩니다.</div>
+                    )}
+                    <ol className="q4-list">
+                      {qItems.map((q, i) => (
+                        <li key={i} className="q4-item">
+                          <span className="eval-html-view" dangerouslySetInnerHTML={{ __html: q.text || "(내용 없음)" }} />
+                          {(q.criteria || q.score > 0) && (
+                            <span className="q4-meta">
+                              {q.criteria && <span className="q4-criteria">기준: {q.criteria}</span>}
+                              {q.score > 0  && <span className="q4-score">[{q.score}점]</span>}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : isEditing ? (
+                  <textarea
+                    className="eo-edit-ta"
+                    rows={6}
+                    style={{ minHeight: 120 }}
+                    placeholder='직접 입력 또는 아래 파일 첨부 (비워두면 "별도첨부"로 저장)'
+                    value={f4Parsed.mode === "text" ? f4Parsed.text : ""}
+                    onChange={e => {
+                      const v = e.target.value;
+                      setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("text", v, []) } }));
+                    }}
+                  />
+                ) : (
+                  f4Parsed.mode === "text"
+                    ? <span className="eval-pre">{f4Parsed.text}</span>
+                    : <span className="attach-note">별도첨부</span>
+                )}
+
+                {/* ── 첨부 파일 ── */}
+                <div className="q4-attach-area">
+                  {isEditing && (
+                    <label className={`q4-upload-btn${uploading ? " disabled" : ""}`}>
+                      {uploading ? "업로드 중..." : "📎 파일 첨부"}
+                      <input ref={fileRef} type="file" multiple hidden
+                        accept="image/*,.pdf,.doc,.docx,.hwp,.zip,.pptx,.xlsx"
+                        onChange={handleFileAttach} disabled={uploading} />
+                    </label>
+                  )}
+                  {f4Parsed.urls.length > 0 && (
+                    <div className="q4-file-list">
+                      {f4Parsed.urls.map((url, i) => (
+                        <div key={i} className="q4-file-item">
+                          <button className="q4-file-btn" onClick={() => setPreviewUrl(url)}>
+                            {fileIcon(url)} <span>{fileName(url)}</span>
+                          </button>
+                          {isEditing && (
+                            <button className="q4-file-del" onClick={() => removeAttachment(i)}>✕</button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
+
+      {previewUrl && <FilePreviewModal url={previewUrl} onClose={() => setPreviewUrl(null)} />}
     </div>
   );
 }
@@ -777,31 +934,40 @@ function Page5({ data, isEditing, draft, setDraft }) {
     setDraft(p => ({ ...p, f5c: { ...p.f5c, [key]: val } }));
   }
   function f5iUpdateRow(i, key, val) {
-    setDraft(p => { const r = [...p.f5i]; r[i] = { ...r[i], [key]: val }; return { ...p, f5i: r }; });
+    setDraft(p => {
+      const r = [...p.f5i];
+      r[i] = { ...r[i], [key]: val };
+      const artifact = r.reduce((s, q) => s + (Number(q.max_score) || 0), 0);
+      return { ...p, f5i: r, f5c: { ...p.f5c, max_artifact: artifact } };
+    });
   }
   function f5iAddRow() {
-    setDraft(p => ({ ...p, f5i: [...p.f5i, { question_text: "", criteria_range: "", max_score: 0 }] }));
+    setDraft(p => {
+      const f5i = [...p.f5i, { question_text: "", criteria_range: "", max_score: 0 }];
+      const artifact = f5i.reduce((s, q) => s + (Number(q.max_score) || 0), 0);
+      return { ...p, f5i, f5c: { ...p.f5c, max_artifact: artifact } };
+    });
   }
   function f5iDelRow(i) {
-    setDraft(p => ({ ...p, f5i: p.f5i.filter((_, idx) => idx !== i) }));
+    setDraft(p => {
+      const f5i = p.f5i.filter((_, idx) => idx !== i);
+      const artifact = f5i.reduce((s, q) => s + (Number(q.max_score) || 0), 0);
+      return { ...p, f5i, f5c: { ...p.f5c, max_artifact: artifact } };
+    });
   }
 
   const dF5c = isEditing ? draft.f5c : null;
   const questions = isEditing ? draft.f5i : sc.questions;
-  const maxArtifact  = isEditing ? draft.f5c.max_artifact  : sc.artifact_score_max;
+
+  // 산출물 = 평가문항 배점 합 (자동 계산)
+  const maxArtifact  = isEditing
+    ? draft.f5c.max_artifact
+    : sc.questions.reduce((s, q) => s + (q.score || 0), 0);
   const maxKnowledge = isEditing ? draft.f5c.max_knowledge : sc.knowledge_max;
   const maxSkill     = isEditing ? draft.f5c.max_skill     : sc.skill_max;
   const maxAttitude  = isEditing ? draft.f5c.max_attitude  : sc.attitude_max;
-  const total        = isEditing
-    ? (draft.f5c.max_artifact + draft.f5c.max_knowledge + draft.f5c.max_skill + draft.f5c.max_attitude)
-    : sc.total;
-
-  const KSAT_rows = [
-    { label: "(배점 합 * 0.6)산출물 점수 :", key: "max_artifact",  max: maxArtifact },
-    { label: "지식 :",                        key: "max_knowledge", max: maxKnowledge },
-    { label: "기술 :",                        key: "max_skill",     max: maxSkill },
-    { label: "태도 :",                        key: "max_attitude",  max: maxAttitude },
-  ];
+  const total        = maxArtifact + maxKnowledge + maxSkill + maxAttitude;
+  const totalOk      = total === 100;
 
   const colCount = isEditing ? 5 : 4;
 
@@ -898,21 +1064,66 @@ function Page5({ data, isEditing, draft, setDraft }) {
               </tr>
             ))}
             <tr><td colSpan={colCount} style={{ height: 8 }}></td></tr>
-            {KSAT_rows.map((r, idx) => (
-              <tr key={idx}>
-                <td className="eval-content right-align" colSpan="3">{r.label}</td>
-                <td className="center">
-                  {isEditing
-                    ? <input className="eo-edit-num" type="number" value={r.max} onChange={e => f5cSet(r.key, Number(e.target.value))} />
-                    : r.max}
-                </td>
-                {isEditing && <td className="no-print"></td>}
-              </tr>
-            ))}
+
+            {/* 산출물: 평가문항 배점 합 — 자동 계산, 읽기 전용 */}
+            <tr>
+              <td className="eval-content right-align" colSpan="3">산출물 점수 (평가문항 배점 합) :</td>
+              <td className="center">
+                {isEditing
+                  ? <span style={{ fontWeight: 700, color: "#c05820", fontSize: 13 }}>{maxArtifact}</span>
+                  : maxArtifact}
+              </td>
+              {isEditing && <td className="no-print center" style={{ fontSize: 9, color: "#94a3b8" }}>자동</td>}
+            </tr>
+
+            {/* 지식 */}
+            <tr>
+              <td className="eval-content right-align" colSpan="3">지식 :</td>
+              <td className="center">
+                {isEditing
+                  ? <input className="eo-edit-num" type="number" min={0} value={maxKnowledge} onChange={e => f5cSet("max_knowledge", Number(e.target.value))} />
+                  : maxKnowledge}
+              </td>
+              {isEditing && <td className="no-print"></td>}
+            </tr>
+
+            {/* 기술 */}
+            <tr>
+              <td className="eval-content right-align" colSpan="3">기술 :</td>
+              <td className="center">
+                {isEditing
+                  ? <input className="eo-edit-num" type="number" min={0} value={maxSkill} onChange={e => f5cSet("max_skill", Number(e.target.value))} />
+                  : maxSkill}
+              </td>
+              {isEditing && <td className="no-print"></td>}
+            </tr>
+
+            {/* 태도 */}
+            <tr>
+              <td className="eval-content right-align" colSpan="3">태도 :</td>
+              <td className="center">
+                {isEditing
+                  ? <input className="eo-edit-num" type="number" min={0} value={maxAttitude} onChange={e => f5cSet("max_attitude", Number(e.target.value))} />
+                  : maxAttitude}
+              </td>
+              {isEditing && <td className="no-print"></td>}
+            </tr>
+
             <tr><td colSpan={colCount} style={{ height: 8 }}></td></tr>
+
+            {/* 합계 */}
             <tr>
               <td colSpan="3" className="center"><strong>합계</strong></td>
-              <td className="center"><strong>{total}</strong></td>
+              <td className="center">
+                <strong style={{ color: isEditing ? (totalOk ? "#1a7a1a" : "#b00020") : "#000" }}>
+                  {total}
+                </strong>
+                {isEditing && !totalOk && (
+                  <div style={{ fontSize: 9, color: "#b00020", marginTop: 2, whiteSpace: "nowrap" }}>
+                    ※ {total > 100 ? `${total - 100}점 초과` : `${100 - total}점 부족`}
+                  </div>
+                )}
+              </td>
               {isEditing && <td className="no-print"></td>}
             </tr>
           </tbody>
@@ -1260,6 +1471,224 @@ function Page10({ subjects, trainees, scores }) {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ══════════════════════ 답안 채점 (ExamGrading) ══════════════════════ */
+function ExamGrading({ subjectId, ncsUnitId }) {
+  const [examData, setExamData] = useState(null);
+  const [submissions, setSubmissions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedTrainee, setSelectedTrainee] = useState(null);
+  const [scoreDraft, setScoreDraft] = useState({}); // { answerId: { score, comment } }
+  const [saving, setSaving] = useState({});
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const ncsParam = ncsUnitId ? `?ncs=${ncsUnitId}` : "";
+  const examUrl = `${window.location.origin}/exam/${subjectId}${ncsParam}`;
+
+  useEffect(() => {
+    if (!subjectId) return;
+    setLoading(true);
+    setSelectedTrainee(null);
+    setScoreDraft({});
+    Promise.all([
+      api.get(`/exam/${subjectId}${ncsParam}`),
+      api.get(`/exam/${subjectId}/submissions${ncsParam}`),
+    ]).then(([re, rs]) => {
+      setExamData(re.data);
+      setSubmissions(rs.data);
+      if (rs.data.length > 0) setSelectedTrainee(rs.data[0].trainee_id);
+    }).catch(() => {})
+    .finally(() => setLoading(false));
+  }, [subjectId, ncsUnitId]);
+
+  function copyLink() {
+    navigator.clipboard.writeText(examUrl).then(() => {
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    });
+  }
+
+  async function saveScore(answerId) {
+    const d = scoreDraft[answerId];
+    if (!d) return;
+    setSaving(prev => ({ ...prev, [answerId]: true }));
+    try {
+      await api.put(`/exam/answers/${answerId}/score`, { score: d.score, comment: d.comment });
+      setSubmissions(prev => prev.map(t => ({
+        ...t,
+        answers: t.answers.map(a => a.id === answerId ? { ...a, score: d.score, comment: d.comment } : a),
+      })));
+      setScoreDraft(prev => { const n = { ...prev }; delete n[answerId]; return n; });
+    } catch { alert("저장 실패"); }
+    finally { setSaving(prev => ({ ...prev, [answerId]: false })); }
+  }
+
+  function initDraft(answerId, score, comment) {
+    setScoreDraft(prev => ({
+      ...prev,
+      [answerId]: { score: score ?? "", comment: comment ?? "" },
+    }));
+  }
+
+  if (!subjectId) return null;
+  if (loading) return <p style={{ padding: 20 }}>불러오는 중...</p>;
+
+  const questions = examData?.questions || [];
+  const selected = submissions.find(t => t.trainee_id === selectedTrainee);
+
+  return (
+    <div className="eg-wrap">
+      {/* 시험 링크 공유 */}
+      <div className="eg-link-box">
+        <div className="eg-link-label">시험 링크 (훈련생에게 공유)</div>
+        <div className="eg-link-row">
+          <span className="eg-link-url">{examUrl}</span>
+          <button className={`eg-link-copy ${linkCopied ? "copied" : ""}`} onClick={copyLink}>
+            {linkCopied ? "✔ 복사됨" : "링크 복사"}
+          </button>
+          <a className="eg-link-open" href={examUrl} target="_blank" rel="noreferrer">열기</a>
+        </div>
+      </div>
+
+      {/* 제출 현황 */}
+      <div className="eg-status-bar">
+        <span className="eg-status-title">제출 현황</span>
+        <span className="eg-status-count">
+          {submissions.filter(t => t.submitted).length} / {submissions.length}명 제출
+        </span>
+        {submissions.length === 0 && (
+          <span style={{ color: "#94a3b8", fontSize: 12, marginLeft: 8 }}>아직 제출된 답안이 없습니다.</span>
+        )}
+      </div>
+
+      {submissions.length > 0 && (
+        <div className="eg-main">
+          {/* 훈련생 목록 탭 */}
+          <div className="eg-trainee-list">
+            {submissions.map(t => (
+              <button
+                key={t.trainee_id}
+                className={`eg-trainee-btn ${selectedTrainee === t.trainee_id ? "active" : ""}`}
+                onClick={() => setSelectedTrainee(t.trainee_id)}
+              >
+                <span className="eg-trainee-name">{t.trainee_name}</span>
+                <span className={`eg-trainee-badge ${t.submitted ? "submitted" : "draft"}`}>
+                  {t.submitted ? "제출" : "임시저장"}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* 답안 채점 영역 */}
+          {selected && (
+            <div className="eg-answers">
+              <div className="eg-answers-header">
+                <strong>{selected.trainee_name}</strong>
+                <span className={`eg-trainee-badge ${selected.submitted ? "submitted" : "draft"}`}>
+                  {selected.submitted ? `제출 완료 ${selected.submitted_at}` : "임시저장"}
+                </span>
+              </div>
+
+              {questions.map(q => {
+                const ans = selected.answers.find(a => a.question_idx === q.idx);
+                if (!ans) return (
+                  <div key={q.idx} className="eg-answer-card">
+                    <div className="eg-ans-q-header">
+                      <span className="eg-ans-q-num">문항 {q.idx + 1}</span>
+                      <span className="eg-ans-q-score">만점 {q.max_score}점</span>
+                    </div>
+                    <div className="eg-ans-q-text eval-html-view" dangerouslySetInnerHTML={{ __html: q.text }} />
+                    <div className="eg-ans-empty">답안 없음</div>
+                  </div>
+                );
+                const draft = scoreDraft[ans.id];
+                const curScore = draft ? draft.score : (ans.score ?? "");
+                const curComment = draft ? draft.comment : (ans.comment ?? "");
+                const isDirty = Boolean(draft);
+                return (
+                  <div key={q.idx} className="eg-answer-card">
+                    <div className="eg-ans-q-header">
+                      <span className="eg-ans-q-num">문항 {q.idx + 1}</span>
+                      <span className="eg-ans-q-score">만점 {q.max_score}점</span>
+                    </div>
+                    <div className="eg-ans-q-text eval-html-view" dangerouslySetInnerHTML={{ __html: q.text }} />
+                    {q.criteria && (
+                      <div className="eg-ans-criteria">채점기준: {q.criteria}</div>
+                    )}
+
+                    {/* 훈련생 답안 */}
+                    <div className="eg-ans-label">답안</div>
+                    {ans.answer_html
+                      ? <div className="eg-ans-html eval-html-view" dangerouslySetInnerHTML={{ __html: ans.answer_html }} />
+                      : <div className="eg-ans-empty">작성된 답안 없음</div>
+                    }
+
+                    {/* 첨부파일 */}
+                    {ans.file_urls.length > 0 && (
+                      <div className="eg-ans-files">
+                        <span className="eg-ans-files-label">첨부파일</span>
+                        {ans.file_urls.map(url => {
+                          const ext = (url||"").split(".").pop().toLowerCase();
+                          const isImg = ["jpg","jpeg","png","gif","webp","svg"].includes(ext);
+                          const isPdf = ext === "pdf";
+                          const raw = (url||"").split("/").pop();
+                          const m = raw.match(/^att_\d+_(.+)$/);
+                          const name = m ? m[1] : raw;
+                          return (
+                            <a
+                              key={url}
+                              className="eg-ans-file-btn"
+                              href={`http://localhost:4000${url}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              download={!isImg && !isPdf}
+                            >
+                              {isImg ? "🖼" : isPdf ? "📄" : "📎"} {name}
+                            </a>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* 채점 */}
+                    <div className="eg-score-area">
+                      <label className="eg-score-label">점수</label>
+                      <input
+                        className="eg-score-input"
+                        type="number"
+                        min="0"
+                        max={q.max_score}
+                        value={curScore}
+                        onChange={e => initDraft(ans.id, e.target.value === "" ? null : Number(e.target.value), curComment)}
+                        placeholder="점수"
+                      />
+                      <span className="eg-score-max">/ {q.max_score}</span>
+                      <label className="eg-score-label" style={{ marginLeft: 12 }}>코멘트</label>
+                      <input
+                        className="eg-comment-input"
+                        type="text"
+                        value={curComment}
+                        onChange={e => initDraft(ans.id, curScore === "" ? null : Number(curScore), e.target.value)}
+                        placeholder="채점 코멘트 (선택)"
+                      />
+                      <button
+                        className={`eg-save-btn ${isDirty ? "dirty" : ""}`}
+                        disabled={!isDirty || saving[ans.id]}
+                        onClick={() => saveScore(ans.id)}
+                      >
+                        {saving[ans.id] ? "저장 중..." : "저장"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

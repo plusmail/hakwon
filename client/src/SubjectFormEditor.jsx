@@ -3,6 +3,7 @@ import axios from "axios";
 import ChatPanel from "./ChatPanel.jsx";
 import PdfReviewModal from "./PdfReviewModal.jsx";
 import { NCS_EVAL_METHODS } from "./SubjectManager.jsx";
+import RichEditor from "./RichEditor.jsx";
 
 const api = axios.create({ baseURL: "http://localhost:4000/api" });
 
@@ -89,8 +90,13 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
     catch { err("form3", "저장 실패"); }
   }
   async function saveF4() {
-    try { await api.put(`/subjects/${subjectId}/form4`, f4); ok("form4", "저장되었습니다."); }
-    catch { err("form4", "저장 실패"); }
+    try {
+      await Promise.all([
+        api.put(`/subjects/${subjectId}/form4`, f4),
+        api.put(`/subjects/${subjectId}/form5`, { criteria: f5c, items: f5i }),
+      ]);
+      ok("form4", "저장되었습니다.");
+    } catch { err("form4", "저장 실패"); }
   }
   async function saveF5() {
     try { await api.put(`/subjects/${subjectId}/form5`, { criteria: f5c, items: f5i }); ok("form5", "저장되었습니다."); }
@@ -659,13 +665,87 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
           {/* ─── Form 4 ─── */}
           {activeTab === "form4" && (
             <div className="fe-section">
+
+              {/* 문항 목록 */}
               <div className="fe-field">
-                <label>평가문항 내용</label>
-                <p style={{ fontSize: 12, color: "#888", margin: "0 0 6px" }}>별도 첨부 시 "별도첨부"라고 입력하세요.</p>
-                <textarea rows={10} value={f4.content} onChange={e => setF4(p => ({ ...p, content: e.target.value }))} />
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                  <label style={{ margin: 0, fontWeight: 700, fontSize: 14 }}>평가문항 목록</label>
+                  <button type="button" onClick={() => setF5i(p => [...p, { question_text: "", criteria_range: "", max_score: 0, sort_order: p.length }])}>
+                    + 문항 추가
+                  </button>
+                  <span style={{ fontSize: 11.5, color: "#94a3b8", marginLeft: 4 }}>
+                    총 {f5i.length}문항 · 배점 합계 {f5i.reduce((s, q) => s + (Number(q.max_score) || 0), 0)}점
+                  </span>
+                </div>
+
+                {f5i.length === 0 && (
+                  <p style={{ color: "#9ca3af", fontSize: 13, padding: "12px 0" }}>
+                    문항이 없습니다. "+ 문항 추가" 버튼으로 추가하세요.
+                  </p>
+                )}
+
+                {f5i.map((item, i) => (
+                  <div key={i} className="fe-q-card">
+                    <div className="fe-q-card-header">
+                      <span className="fe-q-num">문항 {i + 1}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
+                          채점기준
+                          <input
+                            value={item.criteria_range}
+                            onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)}
+                            style={{ width: 120, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12 }}
+                            placeholder="예: A(90~100)..."
+                          />
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
+                          배점
+                          <input
+                            type="number"
+                            value={item.max_score}
+                            onChange={e => f5iUpdateRow(i, "max_score", Number(e.target.value))}
+                            style={{ width: 56, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12, textAlign: "center" }}
+                          />
+                          점
+                        </label>
+                        <button
+                          className="danger"
+                          style={{ padding: "3px 8px", fontSize: 12 }}
+                          onClick={() => setF5i(p => p.filter((_, idx) => idx !== i))}
+                        >
+                          ✕ 삭제
+                        </button>
+                      </div>
+                    </div>
+                    <div className="fe-q-card-body">
+                      <RichEditor
+                        value={item.question_text}
+                        onChange={html => f5iUpdateRow(i, "question_text", html)}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
+
+              {/* 첨부파일 옵션 */}
+              <details style={{ marginTop: 12 }}>
+                <summary style={{ cursor: "pointer", fontSize: 12.5, color: "#64748b", userSelect: "none" }}>
+                  📎 별도 첨부파일 옵션 (문제지를 파일로 첨부할 경우)
+                </summary>
+                <div className="fe-field" style={{ marginTop: 8 }}>
+                  <label style={{ fontSize: 12.5 }}>첨부 내용 (기본값: "별도첨부")</label>
+                  <textarea
+                    rows={3}
+                    value={f4.content}
+                    onChange={e => setF4(p => ({ ...p, content: e.target.value }))}
+                    placeholder="별도첨부"
+                    style={{ fontSize: 12 }}
+                  />
+                </div>
+              </details>
+
               {tabMsg && <p className={tabMsg.ok ? "fe-ok" : "fe-err"}>{tabMsg.text}</p>}
-              <button onClick={saveF4}>저장</button>
+              <button onClick={saveF4} style={{ marginTop: 12 }}>저장</button>
             </div>
           )}
 
@@ -698,25 +778,36 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
               <div className="fe-field">
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
                   <label style={{ margin: 0, fontWeight: 600 }}>평가 문항 목록</label>
-                  <button type="button" onClick={() => setF5i(p => [...p, { question_text: "", criteria_range: "", max_score: 0 }])}>+ 문항 추가</button>
+                  <button type="button" onClick={() => setF5i(p => [...p, { question_text: "", criteria_range: "", max_score: 0, sort_order: p.length }])}>+ 문항 추가</button>
+                  <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                    배점 합계 {f5i.reduce((s, q) => s + (Number(q.max_score) || 0), 0)}점
+                  </span>
                 </div>
-                <table>
-                  <thead>
-                    <tr><th style={{ width: 28 }}>#</th><th>문항 내용</th><th style={{ width: 140 }}>기준 범위</th><th style={{ width: 66 }}>배점</th><th style={{ width: 48 }}>삭제</th></tr>
-                  </thead>
-                  <tbody>
-                    {f5i.map((item, i) => (
-                      <tr key={i}>
-                        <td>{i + 1}</td>
-                        <td><textarea value={item.question_text} onChange={e => f5iUpdateRow(i, "question_text", e.target.value)} rows={2} style={{ width: "100%" }} /></td>
-                        <td><input value={item.criteria_range} onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)} style={{ width: "100%" }} /></td>
-                        <td><input type="number" value={item.max_score} onChange={e => f5iUpdateRow(i, "max_score", Number(e.target.value))} style={{ width: 58 }} /></td>
-                        <td><button className="danger" onClick={() => setF5i(p => p.filter((_, idx) => idx !== i))}>✕</button></td>
-                      </tr>
-                    ))}
-                    {f5i.length === 0 && <tr><td colSpan={5}>문항이 없습니다.</td></tr>}
-                  </tbody>
-                </table>
+                {f5i.map((item, i) => (
+                  <div key={i} className="fe-q-card">
+                    <div className="fe-q-card-header">
+                      <span className="fe-q-num">문항 {i + 1}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
+                          채점기준
+                          <input value={item.criteria_range} onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)}
+                            style={{ width: 120, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12 }} placeholder="예: A(90~100)..." />
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
+                          배점
+                          <input type="number" value={item.max_score} onChange={e => f5iUpdateRow(i, "max_score", Number(e.target.value))}
+                            style={{ width: 56, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12, textAlign: "center" }} />
+                          점
+                        </label>
+                        <button className="danger" style={{ padding: "3px 8px", fontSize: 12 }} onClick={() => setF5i(p => p.filter((_, idx) => idx !== i))}>✕ 삭제</button>
+                      </div>
+                    </div>
+                    <div className="fe-q-card-body">
+                      <RichEditor value={item.question_text} onChange={html => f5iUpdateRow(i, "question_text", html)} />
+                    </div>
+                  </div>
+                ))}
+                {f5i.length === 0 && <p style={{ color: "#9ca3af", fontSize: 13 }}>문항이 없습니다. "4. 평가문항" 탭 또는 위 "+ 문항 추가" 버튼을 이용하세요.</p>}
               </div>
               {tabMsg && <p className={tabMsg.ok ? "fe-ok" : "fe-err"}>{tabMsg.text}</p>}
               <button onClick={saveF5} style={{ marginTop: 10 }}>저장</button>
