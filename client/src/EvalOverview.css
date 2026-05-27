@@ -271,7 +271,7 @@
   width: 100px;
 }
 
-.eval-content { background: white; }
+.eval-content { background: white; text-align: left; }
 
 .eval-pre { white-space: pre-wrap; line-height: 1.6; }
 .eval-pre-line { white-space: pre-wrap; line-height: 1.6; }
@@ -443,8 +443,19 @@
   color: #868e96;
 }
 
-.q4-criteria { margin-right: 4px; }
-.q4-score    { color: #c05820; font-weight: 600; }
+.q4-score    { color: #c05820; font-weight: 600; display: inline-block; margin-bottom: 2px; }
+
+.q4-criteria-block { margin-top: 4px; }
+.q4-criteria-label { font-size: 10.5px; color: #64748b; font-weight: 600; }
+.q4-criteria-list  {
+  margin: 2px 0 0 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 10.5px;
+  color: #475569;
+  line-height: 1.6;
+}
+.q4-criteria-list li { margin: 0; }
 
 /* 첨부파일 영역 */
 .q4-attach-area {

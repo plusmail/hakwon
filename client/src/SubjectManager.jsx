@@ -3,7 +3,7 @@ import axios from "axios";
 import evalData from "./evalOverviewData.json";
 import SubjectFormEditor from "./SubjectFormEditor";
 
-const api = axios.create({ baseURL: "http://localhost:4000/api" });
+const api = axios.create({ baseURL: "/api" });
 
 export const NCS_EVAL_METHODS = [
   "포트폴리오",

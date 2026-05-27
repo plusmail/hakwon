@@ -5,7 +5,7 @@ import Image from "@tiptap/extension-image";
 import { useEffect, useRef } from "react";
 import "./RichEditor.css";
 
-const UPLOAD_URL = "http://localhost:4000/api/upload-image";
+const UPLOAD_URL = "/api/upload-image";
 
 async function uploadImageFile(file) {
   const fd = new FormData();
@@ -13,7 +13,7 @@ async function uploadImageFile(file) {
   const res = await fetch(UPLOAD_URL, { method: "POST", body: fd });
   if (!res.ok) throw new Error("이미지 업로드 실패");
   const { url } = await res.json();
-  return `http://localhost:4000${url}`;
+  return `${url}`;
 }
 
 export default function RichEditor({ value, onChange }) {

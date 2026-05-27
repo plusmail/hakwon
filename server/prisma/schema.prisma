@@ -3,7 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "mysql"
+  url      = env("DATABASE_URL")
 }
 
 model courses {
@@ -12,8 +13,8 @@ model courses {
   org_name     String?       @default("")
   period_start String?       @default("")
   period_end   String?       @default("")
-  description  String?       @default("")
-  created_at   String?       @default("datetime('now','localtime')")
+  description  String?       @db.Text
+  created_at   String?       @default("")
   equipment    equipment[]
   facilities   facilities[]
   instructors  instructors[]
@@ -44,7 +45,7 @@ model exam_scores {
   score_skill        Float?
   score_attitude     Float?
   score_artifact     Float?
-  instructor_comment String?  @default("")
+  instructor_comment String?  @db.Text
   score_knowledge    Float?
   pass_fail          String?
   regular_score      Float?
@@ -52,7 +53,7 @@ model exam_scores {
   retest1_score      Float?
   trainees           trainees @relation(fields: [trainee_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@unique([trainee_id, round_num], map: "sqlite_autoindex_exam_scores_1")
+  @@unique([trainee_id, round_num])
 }
 
 model facilities {
@@ -72,9 +73,9 @@ model form1_overview {
   id                  Int                @id @default(autoincrement())
   subject_id          Int
   ncs_unit_id         Int?
-  training_goals      String?            @default("")
-  equipment           String?            @default("")
-  eval_considerations String?            @default("")
+  training_goals      String?            @db.Text
+  equipment           String?            @db.Text
+  eval_considerations String?            @db.Text
   area_knowledge      Int?               @default(0)
   area_skill          Int?               @default(1)
   area_attitude       Int?               @default(0)
@@ -87,7 +88,7 @@ model form2_performance {
   subject_id   Int
   ncs_unit_id  Int?
   element_name String
-  criteria     String?            @default("")
+  criteria     String?            @db.Text
   sort_order   Int?               @default(0)
   subjects     subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   subject_ncs_units subject_ncs_units? @relation("form2_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -115,7 +116,7 @@ model form4_questions {
   id          Int                @id @default(autoincrement())
   subject_id  Int
   ncs_unit_id Int?
-  content     String?            @default("별도첨부")
+  content     String?            @db.Text
   subjects    subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   subject_ncs_units subject_ncs_units? @relation("form4_ncs_unit", fields: [ncs_unit_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
@@ -128,8 +129,8 @@ model form5_criteria {
   rm_checklist     Int?               @default(1)
   rm_behavior      Int?               @default(0)
   rm_anecdote      Int?               @default(0)
-  eval_notes       String?            @default("")
-  achievement_desc String?            @default("")
+  eval_notes       String?            @db.Text
+  achievement_desc String?            @db.Text
   max_artifact     Int?               @default(60)
   max_knowledge    Int?               @default(10)
   max_skill        Int?               @default(20)
@@ -142,8 +143,8 @@ model form5_qitems {
   id             Int                @id @default(autoincrement())
   subject_id     Int
   ncs_unit_id    Int?
-  question_text  String
-  criteria_range String?            @default("")
+  question_text  String             @db.Text
+  criteria_range String?            @db.Text
   max_score      Int?               @default(0)
   sort_order     Int?               @default(0)
   subjects       subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -154,7 +155,7 @@ model form6_model {
   id          Int                @id @default(autoincrement())
   subject_id  Int
   ncs_unit_id Int?
-  result      String?            @default("별도첨부")
+  result      String?            @db.Text
   submission  String?            @default("")
   storage_url String?            @default("")
   subjects    subjects           @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -169,7 +170,7 @@ model instructors {
   specialization String?  @default("")
   status         String?  @default("ACTIVE")
   note           String?  @default("")
-  created_at     String?  @default("datetime('now','localtime')")
+  created_at     String?  @default("")
   course_id      Int?
   courses        courses? @relation(fields: [course_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
@@ -181,11 +182,11 @@ model poor_performers {
   action_taken   String?  @default("")
   remedial_date  String?  @default("")
   remedial_notes String?  @default("")
-  created_at     String?  @default("datetime('now','localtime')")
+  created_at     String?  @default("")
   subjects       subjects @relation(fields: [subject_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   trainees       trainees @relation(fields: [trainee_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@unique([trainee_id, subject_id], map: "sqlite_autoindex_poor_performers_1")
+  @@unique([trainee_id, subject_id])
 }
 
 model retest_schedules {
@@ -200,7 +201,7 @@ model retest_schedules {
 }
 
 model settings {
-  key   String @id
+  key   String  @id
   value String?
 }
 
@@ -246,10 +247,10 @@ model subjects {
   examiner               String?             @default("")
   row_color              String?             @default("#ffffff")
   sort_order             Int?                @default(0)
-  created_at             String?             @default("datetime('now','localtime')")
+  created_at             String?             @default("")
   course_id              Int?
-  teaching_method_detail String?             @default("")
-  eval_method_detail     String?             @default("")
+  teaching_method_detail String?             @db.Text
+  eval_method_detail     String?             @db.Text
   ncs_level              Int?                @default(0)
   training_hours         Int?                @default(0)
   teaching_method        String?             @default("")
@@ -289,8 +290,8 @@ model trainee_answers {
   ncs_unit_id  Int?     @default(0)
   trainee_id   Int
   question_idx Int
-  answer_html  String?  @default("")
-  file_urls    String?  @default("[]")
+  answer_html  String?  @db.LongText
+  file_urls    String?  @db.Text
   submitted    Int?     @default(0)
   submitted_at String?  @default("")
   score        Float?
@@ -317,7 +318,7 @@ model trainees {
   adaptabilityLevel      String?           @default("mid")
   willingnessLevel       String?           @default("mid")
   bonusPoints            Int?              @default(0)
-  notes                  String?           @default("")
+  notes                  String?           @db.Text
   disqCourseDropout      Int?              @default(0)
   disqDuplicateTraining  Int?              @default(0)
   disqLaborOffice        Int?              @default(0)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 
-const api = axios.create({ baseURL: "http://localhost:4000/api" });
+const api = axios.create({ baseURL: "/api" });
 
 const TARGETS = [
   { key: "training_goals",     label: "훈련목표",       color: "#2f9e44", bg: "#ebfbee" },

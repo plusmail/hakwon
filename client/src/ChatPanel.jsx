@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 
-const api = axios.create({ baseURL: "http://localhost:4000/api" });
+const api = axios.create({ baseURL: "/api" });
 
-export default function ChatPanel({ subjectName, currentState, onToolResult, onClose }) {
+export default function ChatPanel({ subjectName, currentState, courseId, onToolResult, onClose }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -30,6 +30,7 @@ export default function ChatPanel({ subjectName, currentState, onToolResult, onC
         messages: next,
         subjectName,
         currentState,
+        courseId,
       });
 
       const assistantContent = data.content || [];

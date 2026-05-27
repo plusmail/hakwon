@@ -19,18 +19,11 @@ export async function getExamQuestions(req, res) {
       prisma.form5_qitems.findMany({ where, orderBy: { sort_order: "asc" } }),
     ]);
 
-    const trainees = subject.course_id
-      ? await prisma.trainees.findMany({
-          where: { course_id: subject.course_id, trainingStatus: { not: "중도탈락" } },
-          orderBy: { name: "asc" },
-          select: { id: true, name: true },
-        })
-      : [];
-
     res.json({
       subject: {
         id: subject.id,
         name: subject.name,
+        course_id: subject.course_id,
         course_name: subject.courses?.name || "",
         exam_date: subject.exam_date || "",
         eval_method: subject.eval_method || "",
@@ -46,8 +39,46 @@ export async function getExamQuestions(req, res) {
         criteria: q.criteria_range || "",
         max_score: q.max_score || 0,
       })),
-      trainees,
     });
+  } catch (e) {
+    res.status(500).json({ message: e.message });
+  }
+}
+
+/* 본인 확인: POST /api/exam/:subjectId/verify */
+export async function verifyTrainee(req, res) {
+  const subjectId = Number(req.params.subjectId);
+  const { name, birth_year } = req.body;
+
+  if (!name || !birth_year) {
+    return res.status(400).json({ message: "이름과 생년을 입력하세요." });
+  }
+
+  try {
+    const subject = await prisma.subjects.findUnique({
+      where: { id: subjectId },
+      select: { course_id: true },
+    });
+    if (!subject) return res.status(404).json({ message: "교과목이 없습니다." });
+
+    const matches = await prisma.trainees.findMany({
+      where: {
+        name,
+        birthYear: Number(birth_year),
+        course_id: subject.course_id,
+        trainingStatus: { not: "중도탈락" },
+      },
+      select: { id: true, name: true },
+    });
+
+    if (matches.length === 0) {
+      return res.status(401).json({ message: "이름 또는 생년이 일치하는 수강생을 찾을 수 없습니다." });
+    }
+    if (matches.length > 1) {
+      return res.status(409).json({ message: "동명이인이 존재합니다. 관리자에게 문의하세요." });
+    }
+
+    res.json({ trainee_id: matches[0].id, name: matches[0].name });
   } catch (e) {
     res.status(500).json({ message: e.message });
   }

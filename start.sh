@@ -50,12 +50,16 @@ for i in $(seq 1 20); do
   sleep 0.5
 done
 
+LAN_IP=$(ip route get 1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)
+
 echo ""
 info "=============================="
 info "  실행 중!"
 info "=============================="
-info "  서버:      http://localhost:4000"
-info "  클라이언트: http://localhost:5173"
+info "  로컬:       http://localhost:5173"
+if [ -n "$LAN_IP" ]; then
+info "  외부(LAN):  http://${LAN_IP}:5173"
+fi
 info "  로그 확인: tail -f $LOG_DIR/server.log"
 info "  종료:      ./stop.sh"
 info "=============================="

@@ -3,8 +3,9 @@ import axios from "axios";
 import "./EvalOverview.css";
 import { NCS_EVAL_METHODS } from "./SubjectManager.jsx";
 import RichEditor from "./RichEditor.jsx";
+import AutoResizeTextarea from "./AutoResizeTextarea.jsx";
 
-const api = axios.create({ baseURL: "http://localhost:4000/api" });
+const api = axios.create({ baseURL: "/api" });
 
 const LEVEL_LABEL = { 5: "매우우수", 4: "우수", 3: "보통", 2: "미흡", 1: "매우미흡" };
 
@@ -18,7 +19,8 @@ function deriveLevel(score) {
 }
 
 const PAGE_OPTIONS = [
-  { id: "p1_4", label: "1~4. 평가개요 + 문항개발" },
+  { id: "p1_3", label: "1~3. 평가개요" },
+  { id: "p4",   label: "4. 평가문항 개발" },
   { id: "p5",   label: "5. 평가기준 개발" },
   { id: "p6",   label: "6. 모범 수행결과" },
   { id: "p7",   label: "7. 평가 증빙자료" },
@@ -28,7 +30,7 @@ const PAGE_OPTIONS = [
   { id: "exam", label: "📝 답안 채점" },
 ];
 
-const EDITABLE_PAGES = ["p1_4", "p5", "p6"];
+const EDITABLE_PAGES = ["p1_3", "p4", "p5", "p6"];
 
 function buildData(subject, f1, f2, f3, f4, f5c, f5i, f6) {
   const f2Elements = (f2 || []).map(item => item.element_name).filter(Boolean);
@@ -76,7 +78,7 @@ function buildData(subject, f1, f2, f3, f4, f5c, f5i, f6) {
       subject_name:      subject.name,
       training_elements: elements,
       method:            subject.eval_method || "",
-      question_count:    subject.question_count || 0,
+      question_count:    (f5i||[]).length,
       time_hours:        `${subject.eval_hours || 2}시간`,
       score:             subject.max_score || 100,
       questions:         f4?.content || "별도첨부",
@@ -122,7 +124,7 @@ export default function EvalOverview({ courseId, onEditSubject }) {
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
   const [selectedNcsUnitId, setSelectedNcsUnitId] = useState(null); // null = 교과목 전체
   const [expandedSubjectId, setExpandedSubjectId] = useState(null);
-  const [activePage, setActivePage] = useState("p1_4");
+  const [activePage, setActivePage] = useState("p1_3");
   const [data, setData] = useState(null);
   const [loadingForms, setLoadingForms] = useState(false);
   const [trainees, setTrainees] = useState([]);
@@ -431,7 +433,8 @@ export default function EvalOverview({ courseId, onEditSubject }) {
             </p>
           ) : (
             <>
-              {activePage === "p1_4" && <Pages1to4 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
+              {activePage === "p1_3" && <Pages1to3 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
+              {activePage === "p4"   && <Page4 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
               {activePage === "p5"   && <Page5 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
               {activePage === "p6"   && <Page6 data={data} isEditing={isEditing} draft={draft} setDraft={setDraft} />}
               {activePage === "p7"   && <Page7 data={data} />}
@@ -525,10 +528,10 @@ function fileName(url) { return decodeURIComponent(url.split("/").pop()); }
 async function uploadAttachment(file) {
   const fd = new FormData();
   fd.append("file", file);
-  const res = await fetch("http://localhost:4000/api/upload-file", { method: "POST", body: fd });
+  const res = await fetch("/api/upload-file", { method: "POST", body: fd });
   if (!res.ok) throw new Error("업로드 실패");
   const { url } = await res.json();
-  return `http://localhost:4000${url}`;
+  return `${url}`;
 }
 
 /* 파일 프리뷰 모달 */
@@ -562,34 +565,8 @@ function FilePreviewModal({ url, onClose }) {
   );
 }
 
-/* ══════════════════════ PAGES 1~4 ══════════════════════ */
-function Pages1to4({ data, isEditing, draft, setDraft }) {
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [uploading, setUploading]   = useState(false);
-  const fileRef = useRef(null);
-
-  const f4Raw    = isEditing ? draft.f4.content : data.question_dev.questions;
-  const f4Parsed = parseF4Content(f4Raw);
-  const qItems   = data.question_dev.q_items || [];
-
-  async function handleFileAttach(e) {
-    const files = Array.from(e.target.files || []);
-    e.target.value = "";
-    if (!files.length) return;
-    setUploading(true);
-    try {
-      const newUrls = await Promise.all(files.map(uploadAttachment));
-      const merged = [...f4Parsed.urls, ...newUrls];
-      setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("attach", "", merged) } }));
-    } catch (err) {
-      alert("파일 업로드 실패: " + err.message);
-    } finally { setUploading(false); }
-  }
-
-  function removeAttachment(idx) {
-    const urls = f4Parsed.urls.filter((_, i) => i !== idx);
-    setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("attach", "", urls) } }));
-  }
+/* ══════════════════════ PAGES 1~3 ══════════════════════ */
+function Pages1to3({ data, isEditing, draft, setDraft }) {
 
   function f1Set(key, val) {
     setDraft(p => ({ ...p, f1: { ...p.f1, [key]: val } }));
@@ -809,9 +786,42 @@ function Pages1to4({ data, isEditing, draft, setDraft }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
 
-      {/* ── Page 4 ── */}
-      <div className="eval-page page-break">
+/* ══════════════════════ PAGE 4 ══════════════════════ */
+function Page4({ data, isEditing, draft, setDraft }) {
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [uploading, setUploading]   = useState(false);
+  const fileRef = useRef(null);
+
+  const f4Raw    = isEditing ? draft.f4.content : data.question_dev.questions;
+  const f4Parsed = parseF4Content(f4Raw);
+  const qItems   = data.question_dev.q_items || [];
+
+  async function handleFileAttach(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    setUploading(true);
+    try {
+      const newUrls = await Promise.all(files.map(uploadAttachment));
+      const merged = [...f4Parsed.urls, ...newUrls];
+      setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("attach", "", merged) } }));
+    } catch (err) {
+      alert("파일 업로드 실패: " + err.message);
+    } finally { setUploading(false); }
+  }
+
+  function removeAttachment(idx) {
+    const urls = f4Parsed.urls.filter((_, i) => i !== idx);
+    setDraft(p => ({ ...p, f4: { ...p.f4, content: serializeF4("attach", "", urls) } }));
+  }
+
+  return (
+    <div className="eval-sheet">
+      <div className="eval-page">
         <h3 className="eval-section-title">4. 평가문항 개발</h3>
         <table className="eval-table qdev-table">
           <tbody>
@@ -841,10 +851,19 @@ function Pages1to4({ data, isEditing, draft, setDraft }) {
                         <li key={i} className="q4-item">
                           <span className="eval-html-view" dangerouslySetInnerHTML={{ __html: q.text || "(내용 없음)" }} />
                           {(q.criteria || q.score > 0) && (
-                            <span className="q4-meta">
-                              {q.criteria && <span className="q4-criteria">기준: {q.criteria}</span>}
-                              {q.score > 0  && <span className="q4-score">[{q.score}점]</span>}
-                            </span>
+                            <div className="q4-meta">
+                              {q.score > 0 && <span className="q4-score">[{q.score}점]</span>}
+                              {q.criteria && (
+                                <div className="q4-criteria-block">
+                                  <span className="q4-criteria-label">채점기준</span>
+                                  <ol className="q4-criteria-list">
+                                    {q.criteria.split("\n").filter(l => l.trim()).map((line, li) => (
+                                      <li key={li}>{line}</li>
+                                    ))}
+                                  </ol>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </li>
                       ))}
@@ -969,7 +988,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
   const total        = maxArtifact + maxKnowledge + maxSkill + maxAttitude;
   const totalOk      = total === 100;
 
-  const colCount = isEditing ? 5 : 4;
+  const colCount = isEditing ? 4 : 3;
 
   return (
     <div className="eval-sheet">
@@ -1026,7 +1045,6 @@ function Page5({ data, isEditing, draft, setDraft }) {
             <tr>
               <th style={{ width: 40 }}>번호</th>
               <th>평가문항</th>
-              <th style={{ width: 70 }}>기준</th>
               <th style={{ width: 60 }}>배점</th>
               {isEditing && <th className="no-print eo-del-col">삭제</th>}
             </tr>
@@ -1038,18 +1056,35 @@ function Page5({ data, isEditing, draft, setDraft }) {
             {questions.map((q, idx) => (
               <tr key={idx}>
                 <td className="center">{idx + 1}</td>
-                <td className="eval-content">
+                <td className="eval-content" style={{ padding: 0 }}>
                   {isEditing
-                    ? <RichEditor
-                        value={q.question_text}
-                        onChange={val => f5iUpdateRow(idx, "question_text", val)}
-                      />
-                    : <span className="eval-html-view" dangerouslySetInnerHTML={{ __html: q.text || "" }} />}
-                </td>
-                <td className="center">
-                  {isEditing
-                    ? <input className="eo-edit-input" value={q.criteria_range} onChange={e => f5iUpdateRow(idx, "criteria_range", e.target.value)} />
-                    : q.criteria}
+                    ? <>
+                        <RichEditor
+                          value={q.question_text}
+                          onChange={val => f5iUpdateRow(idx, "question_text", val)}
+                        />
+                        <div style={{ paddingTop: 5, paddingBottom: 5, borderTop: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                          <div style={{ fontSize: 12, color: "#475569", marginBottom: 4, paddingLeft: 8 }}>채점기준</div>
+                          <AutoResizeTextarea
+                            value={q.criteria_range}
+                            onChange={e => f5iUpdateRow(idx, "criteria_range", e.target.value)}
+                            style={{ width: "100%", padding: "3px 6px", border: "1px solid #cbd5e1", borderLeft: "none", borderRight: "none", borderRadius: 0, fontSize: 12, boxSizing: "border-box", minHeight: 56 }}
+                          />
+                        </div>
+                      </>
+                    : <div style={{ padding: "4px 8px" }}>
+                        <span className="eval-html-view" dangerouslySetInnerHTML={{ __html: q.text || "" }} />
+                        {q.criteria && (
+                          <div className="q4-criteria-block">
+                            <span className="q4-criteria-label">채점기준</span>
+                            <ol className="q4-criteria-list">
+                              {q.criteria.split("\n").filter(l => l.trim()).map((line, li) => (
+                                <li key={li}>{line}</li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
+                      </div>}
                 </td>
                 <td className="center">
                   {isEditing
@@ -1067,7 +1102,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
 
             {/* 산출물: 평가문항 배점 합 — 자동 계산, 읽기 전용 */}
             <tr>
-              <td className="eval-content right-align" colSpan="3">산출물 점수 (평가문항 배점 합) :</td>
+              <td className="eval-content right-align" colSpan="2">산출물 점수 (평가문항 배점 합) :</td>
               <td className="center">
                 {isEditing
                   ? <span style={{ fontWeight: 700, color: "#c05820", fontSize: 13 }}>{maxArtifact}</span>
@@ -1078,7 +1113,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
 
             {/* 지식 */}
             <tr>
-              <td className="eval-content right-align" colSpan="3">지식 :</td>
+              <td className="eval-content right-align" colSpan="2">지식 :</td>
               <td className="center">
                 {isEditing
                   ? <input className="eo-edit-num" type="number" min={0} value={maxKnowledge} onChange={e => f5cSet("max_knowledge", Number(e.target.value))} />
@@ -1089,7 +1124,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
 
             {/* 기술 */}
             <tr>
-              <td className="eval-content right-align" colSpan="3">기술 :</td>
+              <td className="eval-content right-align" colSpan="2">기술 :</td>
               <td className="center">
                 {isEditing
                   ? <input className="eo-edit-num" type="number" min={0} value={maxSkill} onChange={e => f5cSet("max_skill", Number(e.target.value))} />
@@ -1100,7 +1135,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
 
             {/* 태도 */}
             <tr>
-              <td className="eval-content right-align" colSpan="3">태도 :</td>
+              <td className="eval-content right-align" colSpan="2">태도 :</td>
               <td className="center">
                 {isEditing
                   ? <input className="eo-edit-num" type="number" min={0} value={maxAttitude} onChange={e => f5cSet("max_attitude", Number(e.target.value))} />
@@ -1113,7 +1148,7 @@ function Page5({ data, isEditing, draft, setDraft }) {
 
             {/* 합계 */}
             <tr>
-              <td colSpan="3" className="center"><strong>합계</strong></td>
+              <td colSpan="2" className="center"><strong>합계</strong></td>
               <td className="center">
                 <strong style={{ color: isEditing ? (totalOk ? "#1a7a1a" : "#b00020") : "#000" }}>
                   {total}
@@ -1641,7 +1676,7 @@ function ExamGrading({ subjectId, ncsUnitId }) {
                             <a
                               key={url}
                               className="eg-ans-file-btn"
-                              href={`http://localhost:4000${url}`}
+                              href={`${url}`}
                               target="_blank"
                               rel="noreferrer"
                               download={!isImg && !isPdf}

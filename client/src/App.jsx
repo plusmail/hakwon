@@ -8,7 +8,7 @@ import EvalReport from "./EvalReport";
 import SubjectFormEditor from "./SubjectFormEditor";
 
 const api = axios.create({
-  baseURL: "http://localhost:4000/api"
+  baseURL: "/api"
 });
 
 const ROUNDS = [

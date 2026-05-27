@@ -4,8 +4,9 @@ import ChatPanel from "./ChatPanel.jsx";
 import PdfReviewModal from "./PdfReviewModal.jsx";
 import { NCS_EVAL_METHODS } from "./SubjectManager.jsx";
 import RichEditor from "./RichEditor.jsx";
+import AutoResizeTextarea from "./AutoResizeTextarea.jsx";
 
-const api = axios.create({ baseURL: "http://localhost:4000/api" });
+const api = axios.create({ baseURL: "/api" });
 
 const TABS = [
   { id: "form1", label: "1. 평가개요" },
@@ -690,15 +691,6 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
                       <span className="fe-q-num">문항 {i + 1}</span>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
-                          채점기준
-                          <input
-                            value={item.criteria_range}
-                            onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)}
-                            style={{ width: 120, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12 }}
-                            placeholder="예: A(90~100)..."
-                          />
-                        </label>
-                        <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
                           배점
                           <input
                             type="number"
@@ -722,6 +714,15 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
                         value={item.question_text}
                         onChange={html => f5iUpdateRow(i, "question_text", html)}
                       />
+                      <div style={{ padding: "6px 8px", borderTop: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                        <div style={{ fontSize: 12.5, color: "#475569", marginBottom: 4 }}>채점기준</div>
+                        <AutoResizeTextarea
+                          value={item.criteria_range}
+                          onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)}
+                          style={{ width: "100%", padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12, boxSizing: "border-box", minHeight: 56 }}
+                          placeholder="예: A(90~100)..."
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -789,11 +790,6 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
                       <span className="fe-q-num">문항 {i + 1}</span>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
-                          채점기준
-                          <input value={item.criteria_range} onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)}
-                            style={{ width: 120, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12 }} placeholder="예: A(90~100)..." />
-                        </label>
-                        <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, margin: 0 }}>
                           배점
                           <input type="number" value={item.max_score} onChange={e => f5iUpdateRow(i, "max_score", Number(e.target.value))}
                             style={{ width: 56, padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12, textAlign: "center" }} />
@@ -804,6 +800,15 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
                     </div>
                     <div className="fe-q-card-body">
                       <RichEditor value={item.question_text} onChange={html => f5iUpdateRow(i, "question_text", html)} />
+                      <div style={{ padding: "6px 8px", borderTop: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                        <div style={{ fontSize: 12.5, color: "#475569", marginBottom: 4 }}>채점기준</div>
+                        <AutoResizeTextarea
+                          value={item.criteria_range}
+                          onChange={e => f5iUpdateRow(i, "criteria_range", e.target.value)}
+                          style={{ width: "100%", padding: "3px 6px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12, boxSizing: "border-box", minHeight: 56 }}
+                          placeholder="예: A(90~100)..."
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -906,6 +911,7 @@ export default function SubjectFormEditor({ subjectId, subjectName, onBack, cour
         <ChatPanel
           subjectName={subjectName}
           currentState={{ form1: f1, form2: f2 }}
+          courseId={courseId}
           onToolResult={handleChatToolResult}
           onClose={() => setShowChat(false)}
         />

@@ -4,7 +4,7 @@ import axios from "axios";
 import RichEditor from "./RichEditor.jsx";
 import "./ExamPage.css";
 
-const api = axios.create({ baseURL: "http://localhost:4000/api" });
+const api = axios.create({ baseURL: "/api" });
 
 function fileIcon(url) {
   const ext = (url || "").split(".").pop().toLowerCase();
@@ -30,12 +30,12 @@ function FilePreview({ url, onClose }) {
       <div className="ep-fp-modal" onClick={e => e.stopPropagation()}>
         <div className="ep-fp-header">
           <span className="ep-fp-name">{fileName(url)}</span>
-          <a className="ep-fp-dl" href={`http://localhost:4000${url}`} download target="_blank" rel="noreferrer">⬇ 다운로드</a>
+          <a className="ep-fp-dl" href={`${url}`} download target="_blank" rel="noreferrer">⬇ 다운로드</a>
           <button className="ep-fp-close" onClick={onClose}>✕</button>
         </div>
         <div className="ep-fp-body">
-          {isImg && <img className="ep-fp-img" src={`http://localhost:4000${url}`} alt="" />}
-          {isPdf && <iframe className="ep-fp-iframe" src={`http://localhost:4000${url}`} title="preview" />}
+          {isImg && <img className="ep-fp-img" src={`${url}`} alt="" />}
+          {isPdf && <iframe className="ep-fp-iframe" src={`${url}`} title="preview" />}
           {!isImg && !isPdf && <p style={{ padding: 24, color: "#64748b" }}>미리보기를 지원하지 않는 파일입니다.<br />다운로드 버튼을 이용하세요.</p>}
         </div>
       </div>
@@ -53,6 +53,11 @@ export default function ExamPage() {
   const [examData, setExamData] = useState(null);
 
   const [selectedTrainee, setSelectedTrainee] = useState(null);
+  const [traineeName, setTraineeName] = useState("");
+  const [verifyName, setVerifyName] = useState("");
+  const [verifyBirth, setVerifyBirth] = useState("");
+  const [verifyError, setVerifyError] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [started, setStarted] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -133,6 +138,24 @@ export default function ExamPage() {
     scheduleAutoSave();
   }
 
+  async function handleVerify(e) {
+    e.preventDefault();
+    setVerifyError("");
+    setVerifying(true);
+    try {
+      const r = await api.post(`/exam/${subjectId}/verify`, {
+        name: verifyName.trim(),
+        birth_year: Number(verifyBirth),
+      });
+      setSelectedTrainee(r.data.trainee_id);
+      setTraineeName(r.data.name);
+    } catch (err) {
+      setVerifyError(err.response?.data?.message || "본인 확인에 실패했습니다.");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
   async function handleSubmit() {
     if (!selectedTrainee) return;
     if (!window.confirm("답안을 최종 제출하시겠습니까?\n제출 후에는 수정할 수 없습니다.")) return;
@@ -165,7 +188,7 @@ export default function ExamPage() {
   if (error) return <div className="ep-error">{error}</div>;
   if (!examData) return null;
 
-  const { subject, questions, trainees, f4_content } = examData;
+  const { subject, questions, f4_content } = examData;
 
   /* ─── 제출 완료 화면 ─── */
   if (submitted) {
@@ -181,7 +204,58 @@ export default function ExamPage() {
     );
   }
 
-  /* ─── 훈련생 선택 화면 ─── */
+  /* ─── 본인 확인 화면 ─── */
+  if (!selectedTrainee) {
+    return (
+      <div className="ep-wrap">
+        <div className="ep-start-card">
+          <div className="ep-start-header">
+            <div className="ep-start-title">{subject.course_name}</div>
+            <h2 className="ep-start-subject">{subject.name}</h2>
+            {subject.exam_date && <div className="ep-start-date">평가일자: {subject.exam_date}</div>}
+            <div className="ep-start-meta">
+              <span>평가방법: {subject.eval_method}</span>
+              <span>평가시간: {subject.eval_hours}시간</span>
+              <span>만점: {subject.max_score}점</span>
+            </div>
+          </div>
+          <form className="ep-start-body" onSubmit={handleVerify}>
+            <label className="ep-start-label">이름</label>
+            <input
+              className="ep-start-input"
+              type="text"
+              placeholder="홍길동"
+              value={verifyName}
+              onChange={e => { setVerifyName(e.target.value); setVerifyError(""); }}
+              autoComplete="off"
+            />
+            <label className="ep-start-label" style={{ marginTop: 12 }}>생년 (4자리)</label>
+            <input
+              className="ep-start-input"
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="예: 1990"
+              value={verifyBirth}
+              onChange={e => { setVerifyBirth(e.target.value.replace(/\D/g, "")); setVerifyError(""); }}
+              autoComplete="off"
+            />
+            {verifyError && <p className="ep-verify-error">{verifyError}</p>}
+            <button
+              type="submit"
+              className="ep-start-btn"
+              disabled={verifying || !verifyName.trim() || verifyBirth.length !== 4}
+            >
+              {verifying ? "확인 중..." : "본인 확인"}
+            </button>
+          </form>
+          <p className="ep-start-notice">이름과 생년(4자리)을 입력하여 본인을 확인하세요.</p>
+        </div>
+      </div>
+    );
+  }
+
+  /* ─── 시험 시작 확인 화면 ─── */
   if (!started) {
     return (
       <div className="ep-wrap">
@@ -197,32 +271,16 @@ export default function ExamPage() {
             </div>
           </div>
           <div className="ep-start-body">
-            <label className="ep-start-label">이름을 선택하세요</label>
-            <select
-              className="ep-start-select"
-              value={selectedTrainee ?? ""}
-              onChange={e => setSelectedTrainee(Number(e.target.value))}
-            >
-              <option value="">-- 선택 --</option>
-              {trainees.map(t => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-            <button
-              className="ep-start-btn"
-              disabled={!selectedTrainee}
-              onClick={() => setStarted(true)}
-            >
+            <div className="ep-verify-ok">본인 확인 완료: <strong>{traineeName}</strong></div>
+            <button className="ep-start-btn" onClick={() => setStarted(true)}>
               시험 시작
             </button>
           </div>
-          <p className="ep-start-notice">본인의 이름을 정확히 선택한 후 시험을 시작하세요.</p>
+          <p className="ep-start-notice">본인이 맞으면 시험 시작 버튼을 누르세요.</p>
         </div>
       </div>
     );
   }
-
-  const trainee = trainees.find(t => t.id === selectedTrainee);
   const hasF4Attach = f4_content && f4_content !== "별도첨부" && (() => {
     try { const p = JSON.parse(f4_content); return p.type === "attach" && p.urls?.length > 0; } catch { return false; }
   })();
@@ -240,7 +298,7 @@ export default function ExamPage() {
           <div className="ep-header-subject">{subject.name}</div>
         </div>
         <div className="ep-header-right">
-          <span className="ep-header-trainee">수험자: <strong>{trainee?.name}</strong></span>
+          <span className="ep-header-trainee">수험자: <strong>{traineeName}</strong></span>
           {autoSaving && <span className="ep-autosave">저장 중...</span>}
         </div>
       </div>
